@@ -103,10 +103,11 @@ function loadVeh(){$('veh').innerHTML=VEH.map((v,i)=>`<option value="${i}" ${i==
 function addVeh(){const name=prompt('Vehicle name (year make model)');if(!name)return;const mpg=+prompt('Your average highway mpg','25')||25,tank=+prompt('Tank size (gallons)','15')||15;
  const fuel=prompt('Fuel: Regular, Premium, or Diesel','Regular')||'Regular';VEH.push({name,mpg,tank,price:fuel.toLowerCase().startsWith('p')?4.65:fuel.toLowerCase().startsWith('d')?5.6:3.5,cruise:70,mass:4000,cd:0.30,area:2.4,fuel,specs:[]});cur=VEH.length-1;saveVeh();loadVeh();showTrip();draw()}
 function delVeh(){if(VEH.length<2){alert('Keep at least one vehicle.');return}if(!confirm('Delete '+VEH[cur].name+'?'))return;VEH.splice(cur,1);cur=0;saveVeh();loadVeh();if(routes.length)draw()}
-const DEF={refuel:0.5,brands:'Shell, Mobil, Exxon, Chevron, Costco',pass:'US_NJ_EZPASSNJ'};
+const DEF={refuel:0.5,brands:'Shell, Mobil, Exxon, Chevron, Costco, Wawa, QuickChek',pass:'US_NJ_EZPASSNJ'};
 loadVeh();$('veh').onchange=()=>{cur=+$('veh').value;saveVeh();loadVeh();if(routes.length)draw()};
 $('fuelType').onchange=()=>{VEH[cur].fuel=$('fuelType').value;saveVeh();autoFuel();if(routes.length)draw()};
 for(const k of VFIELDS)$(k).onchange=()=>{VEH[cur][k]=+$(k).value;saveVeh();if(routes.length)draw()};
+if(localStorage.v_brands&&!localStorage.brandsMig1){const b=localStorage.v_brands.split(',').map(x=>x.trim()).filter(Boolean);for(const n of['Wawa','QuickChek'])if(!b.some(x=>x.toLowerCase()==n.toLowerCase()))b.push(n);localStorage.v_brands=b.join(', ')}localStorage.brandsMig1='1';
 for(const k in DEF){$(k).value=localStorage['v_'+k]||DEF[k];$(k).onchange=()=>{localStorage['v_'+k]=$(k).value;if(k=='pass'){delete localStorage.tolls;go()}else showTrip()}}
 const month=()=>new Date().toISOString().slice(0,7);
 function usage(){const u=JSON.parse(localStorage.usage2||'{}');return u.m==month()?u:{m:month(),pro:0,ent:0,places:0}}
@@ -285,7 +286,7 @@ async function noTolls(){const k='nt|'+A+'|'+B,c=JSON.parse(localStorage[k]||'nu
  const b=routes[0],bc=costOf(b,0),fuel=r.m/1609.34/VEH[cur].mpg*VEH[cur].price,dt=Math.round((r.sec-b.sec)/60),save=(bc.toll||0)-(fuel-bc.fuel);
  $('nt').innerHTML=`No-toll route${r.name?' via '+r.name:''}: <b>${fmt(r.sec)}</b>, ${(r.m/1609.34).toFixed(0)} mi · <b class="${dt>0?'bad':''}">${dt>=0?'+':''}${dt} min</b> vs fastest · ${bc.toll!=null?(save>=0?'saves':'costs')+' about $'+Math.abs(save).toFixed(0)+' after extra fuel':'toll savings unknown'}`}
 async function findStations(){if(!stopPts.length)return;if(used('places')>=100){$('stations').textContent='Station search budget used for this month.';return}
- const s=stopPts[0],key='st|'+A+'|'+B+'|'+s.mile,c=JSON.parse(localStorage[key]||'null');let list=c&&Date.now()-c.at<7*864e5?c.list:null;
+ const s=stopPts[0],key='st|'+A+'|'+B+'|'+s.mile+'|'+$('brands').value,c=JSON.parse(localStorage[key]||'null');let list=c&&Date.now()-c.at<7*864e5?c.list:null;
  if(!list){$('stations').textContent='Searching…';const brands=$('brands').value.split(',').map(x=>x.trim()).filter(Boolean);
   const r=await fetch('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.fuelOptions'},
    body:JSON.stringify({textQuery:brands.join(' or ')+' gas station',includedType:'gas_station',maxResultCount:10,locationBias:{circle:{center:{latitude:s.pt[0],longitude:s.pt[1]},radius:15000}}})});
