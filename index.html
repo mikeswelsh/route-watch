@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0f14"><title>Route Watch</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0f14;color:#e8eef5;font:16px -apple-system,system-ui,sans-serif}
+#map{position:fixed;inset:0}
+#panel{position:fixed;left:0;right:0;bottom:0;max-height:62vh;overflow:auto;background:#121820ee;border-radius:18px 18px 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));z-index:1000}
+input{width:100%;padding:12px;margin:4px 0;border-radius:10px;border:1px solid #2a3440;background:#0b0f14;color:#fff;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap}button,a.btn{flex:1;min-height:52px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-size:17px;font-weight:600;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:0 10px}
+.sec{background:#1f2937}.waze{background:#33ccff;color:#000}.apple{background:#fff;color:#000}
+.card{padding:10px;border-radius:12px;background:#1a222c;margin:6px 0;border-left:6px solid #2563eb}.card.sel{outline:2px solid #fff}
+.big{font-size:22px;font-weight:700}.muted{color:#94a3b8;font-size:13px}.bad{color:#f87171}
+#alert{position:fixed;top:env(safe-area-inset-top);left:0;right:0;margin:10px;padding:16px;border-radius:14px;background:#dc2626;font-size:22px;font-weight:700;text-align:center;z-index:1100;display:none}
+.chips span{display:inline-block;padding:4px 10px;border-radius:99px;margin:2px;font-size:13px;background:#1f2937}
+details{margin-top:8px}</style></head><body>
+<div id="map"></div><div id="alert"></div>
+<div id="panel">
+<input id="from" value="67 Tremont St, Charlestown, MA 02129">
+<input id="to" value="32 Addison Lane, Collegeville, PA 19426">
+<div class="row"><button onclick="go()">Map &amp; monitor</button><button class="sec" onclick="swap()">⇅ Swap</button></div>
+<div id="status" class="muted" style="margin:6px 0"></div>
+<div id="routes"></div>
+<div class="chips" id="chips"></div>
+<div class="row" style="margin-top:8px">
+<a class="btn apple" id="apple" target="_blank">Apple Maps (CarPlay)</a>
+<a class="btn waze" id="waze" target="_blank">Waze (CarPlay + police)</a></div>
+<div class="row" style="margin-top:8px"><button class="sec" id="drive" onclick="toggleDrive()">Start camera alerts (GPS)</button></div>
+<details><summary class="muted">Settings</summary>
+<input id="key" placeholder="TomTom API key (optional, for live traffic)">
+<div class="muted">Cameras come from OpenStreetMap / DeFlock community data and may be incomplete. Re-checks every 5 min.</div>
+<div id="log" class="muted"></div></details>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);$('key').value=localStorage.tt||'';$('key').onchange=()=>{localStorage.tt=$('key').value;go()};
+const map=L.map('map',{zoomControl:false}).setView([41.5,-73.5],7);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OSM © CARTO'}).addTo(map);
+let traffic,lines=[],camLayer=L.layerGroup().addTo(map),cams=[],routes=[],sel=0,timer,A,B,watch,me,warned=new Set();
+const colors=['#3b82f6','#a855f7','#f59e0b','#10b981'];
+const types={speed:['Speed camera','#ef4444','📷'],red:['Red-light camera','#f97316','🚦'],flock:['Flock / ALPR camera','#eab308','👁']};
+async function geo(q){const u=s=>'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q='+encodeURIComponent(s);
+ let r=await(await fetch(u(q))).json();if(!r[0])r=await(await fetch(u(q.replace(/^\d+\s*/,'')))).json();
+ if(!r[0])throw 'Address not found: '+q;return[+r[0].lat,+r[0].lon]}
+function swap(){const f=$('from').value;$('from').value=$('to').value;$('to').value=f;go()}
+async function getRoutes(){const k=$('key').value.trim();
+ if(k){const j=await(await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${A}:${B}/json?key=${k}&traffic=true&maxAlternatives=3&computeTravelTimeFor=all`)).json();
+  return j.routes.map(r=>({pts:r.legs.flatMap(l=>l.points.map(p=>[p.latitude,p.longitude])),sec:r.summary.travelTimeInSeconds,delay:r.summary.trafficDelayInSeconds,m:r.summary.lengthInMeters}))}
+ const j=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${A[1]},${A[0]};${B[1]},${B[0]}?alternatives=3&overview=full&geometries=geojson`)).json();
+ return j.routes.map(r=>({pts:r.geometry.coordinates.map(c=>[c[1],c[0]]),sec:r.duration,delay:null,m:r.distance}))}
+function fmt(s){const h=Math.floor(s/3600),m=Math.round(s%3600/60);return(h?h+'h ':'')+m+'m'}
+function draw(){lines.forEach(l=>map.removeLayer(l));lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
+ $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+function pick(i){sel=i;draw();map.fitBounds(lines[i].getBounds(),{padding:[20,20]});loadCams()}
+function simplify(pts,n){const s=Math.max(1,Math.floor(pts.length/n));return pts.filter((_,i)=>i%s==0).concat([pts[pts.length-1]])}
+async function loadCams(){camLayer.clearLayers();cams=[];warned.clear();$('chips').innerHTML='<span>Loading cameras…</span>';
+ const segs=[];const p=simplify(routes[sel].pts,600);for(let i=0;i<p.length;i+=60)segs.push(p.slice(i,i+61));
+ for(const s of segs){const ls=s.map(x=>x[0].toFixed(5)+','+x[1].toFixed(5)).join(',');
+  const q=`[out:json][timeout:60];(node["highway"="speed_camera"](around:120,${ls});node["enforcement"~"maxspeed|traffic_signals"](around:120,${ls});node["man_made"="surveillance"]["surveillance:type"~"ALPR|camera"](around:120,${ls});relation["type"="enforcement"](around:120,${ls}););out center;`;
+  try{const j=await(await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)})).json();
+   for(const e of j.elements){const t=e.tags||{},lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(lat==null)continue;
+    let k=null;const tx=JSON.stringify(t).toLowerCase();
+    if(tx.includes('flock')||t['surveillance:type']=='ALPR')k='flock';else if(t.enforcement=='traffic_signals'||tx.includes('red_light')||tx.includes('red light'))k='red';else if(t.highway=='speed_camera'||t.enforcement=='maxspeed')k='speed';
+    if(!k||cams.some(c=>c.lat==lat&&c.lon==lon))continue;cams.push({k,lat,lon,id:e.id});
+    L.marker([lat,lon],{icon:L.divIcon({html:`<div style="font-size:22px">${types[k][2]}</div>`,className:''})}).bindPopup(types[k][0]+(t.operator?' · '+t.operator:'')+(t.manufacturer?' · '+t.manufacturer:'')).addTo(camLayer)}}catch(e){}}
+ const c=k=>cams.filter(x=>x.k==k).length;$('chips').innerHTML=Object.keys(types).map(k=>`<span style="border:1px solid ${types[k][1]}">${types[k][2]} ${c(k)} ${types[k][0]}s</span>`).join('')}
+function links(){$('apple').href='https://maps.apple.com/?daddr='+encodeURIComponent($('to').value)+'&dirflg=d';$('waze').href=`https://waze.com/ul?ll=${B[0]},${B[1]}&navigate=yes`}
+async function refresh(first){try{$('status').textContent='Checking routes…';routes=await getRoutes();if(sel>=routes.length)sel=0;if(first)pick(0);else draw();
+ $('status').textContent='Updated '+new Date().toLocaleTimeString()+($('key').value?' · live traffic':' · add TomTom key in Settings for traffic');
+ $('log').innerHTML=`${new Date().toLocaleTimeString()} fastest ${fmt(routes[0].sec)}<br>`+$('log').innerHTML;
+ if(traffic)map.removeLayer(traffic);const k=$('key').value.trim();if(k)traffic=L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${k}`,{opacity:.7}).addTo(map)}
+ catch(e){$('status').textContent='Error: '+e}}
+async function go(){try{$('status').textContent='Finding addresses…';A=await geo($('from').value);B=await geo($('to').value);links();await refresh(true);clearInterval(timer);timer=setInterval(()=>refresh(false),3e5)}catch(e){$('status').textContent=e}}
+function dist(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)/2*r),y=(c-a)*r;return Math.hypot(x,y)*6371e3}
+function say(t){$('alert').textContent=t;$('alert').style.display='block';navigator.vibrate?.([300,100,300]);try{speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch(e){}setTimeout(()=>$('alert').style.display='none',6000)}
+function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;$('drive').textContent='Start camera alerts (GPS)';return}
+ $('drive').textContent='Stop camera alerts';say('Camera alerts on');
+ watch=navigator.geolocation.watchPosition(p=>{const{latitude:a,longitude:o}=p.coords;if(!me)me=L.circleMarker([a,o],{radius:9,color:'#fff',fillColor:'#3b82f6',fillOpacity:1}).addTo(map);me.setLatLng([a,o]);map.panTo([a,o]);
+  for(const c of cams){const d=dist(a,o,c.lat,c.lon);if(d<500&&!warned.has(c.id)){warned.add(c.id);say(types[c.k][0]+' ahead, '+Math.round(d*3.28/50)*50+' feet')}}},null,{enableHighAccuracy:true})}
+go();
+</script></body></html>
