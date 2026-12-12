@@ -25,6 +25,9 @@ details{margin-top:8px}</style></head><body>
 <div id="budget" class="muted" style="margin-top:6px"></div>
 <div id="status" class="muted" style="margin:6px 0"></div>
 <div id="routes"></div>
+<div id="trip" class="card" style="border-color:#10b981;display:none"></div>
+<div class="row" style="margin-top:6px"><button class="sec" id="stationsBtn" onclick="findStations()" style="display:none">⛽ Find stations near planned stop</button></div>
+<div id="stations"></div>
 <div class="chips" id="chips"></div>
 <div class="row" style="margin-top:8px">
 <a class="btn apple" id="apple" target="_blank">Apple Maps (CarPlay)</a>
@@ -33,6 +36,12 @@ details{margin-top:8px}</style></head><body>
 <details><summary class="muted">Settings</summary>
 <input id="gkey" placeholder="Google Maps API key (Routes API, live traffic)">
 <input id="key" placeholder="TomTom API key (optional, traffic map overlay)">
+<div class="muted" style="margin-top:6px">Vehicle: 2021 S580</div>
+<div class="row"><label class="muted" style="flex:1">MPG<input id="mpg" type="number" step="0.5"></label><label class="muted" style="flex:1">Tank (gal)<input id="tank" type="number" step="0.1"></label></div>
+<div class="row"><label class="muted" style="flex:1">Refuel at (tank left)<input id="refuel" type="number" step="0.05" min="0.1" max="0.9"></label><label class="muted" style="flex:1">Premium $/gal<input id="price" type="number" step="0.01"></label></div>
+<label class="muted">Station brands<input id="brands"></label>
+<label class="muted">E-ZPass issued by<select id="pass" style="width:100%;padding:12px;margin:4px 0;border-radius:10px;background:#0b0f14;color:#fff;border:1px solid #2a3440;font-size:16px">
+<option value="US_NY_EZPASSNY">New York</option><option value="US_NJ_EZPASSNJ">New Jersey</option><option value="US_PA_EZPASSPA">Pennsylvania</option><option value="US_MA_EZPASSMA">Massachusetts</option><option value="US_NH_EZPASSNH">New Hampshire</option><option value="US_ME_EZPASSME">Maine</option><option value="US_DE_EZPASSDE">Delaware</option><option value="US_MD_EZPASSMD">Maryland</option><option value="US_VA_EZPASSVA">Virginia</option><option value="US_CT_EZPASSCT">Connecticut</option><option value="US_RI_EZPASSRI">Rhode Island</option></select></label>
 <label class="muted">Monthly budget (Google free tier is 5,000 traffic calls) <input id="cap" type="number" min="50" step="50"></label>
 <div class="muted">Cameras come from OpenStreetMap / DeFlock community data and may be incomplete. Trip watch refreshes every 15 min, or every 10 min while camera alerts are on. It pauses when the screen is off and stops after 8 hours.</div>
 <div id="log" class="muted"></div></details>
@@ -43,11 +52,14 @@ const $=id=>document.getElementById(id);
 const CAP_DEFAULT=1000,COOLDOWN=60e3,CACHE=120e3,WATCH_MAX=8*3600e3;
 $('gkey').value=localStorage.gk||'';$('gkey').onchange=()=>{localStorage.gk=$('gkey').value.trim();go()};
 $('cap').value=localStorage.cap||CAP_DEFAULT;$('cap').onchange=()=>{localStorage.cap=$('cap').value;showBudget()};
+const DEF={mpg:26,tank:22.1,refuel:0.5,price:4.65,brands:'Shell, Mobil, Exxon, Chevron, Costco',pass:'US_NY_EZPASSNY'};
+for(const k in DEF){$(k).value=localStorage['v_'+k]||DEF[k];$(k).onchange=()=>{localStorage['v_'+k]=$(k).value;if(k=='pass'){delete localStorage.tolls;go()}else showTrip()}}
 const month=()=>new Date().toISOString().slice(0,7);
-function used(){const u=JSON.parse(localStorage.usage||'{}');return u.m==month()?u.n:0}
-function spend(){localStorage.usage=JSON.stringify({m:month(),n:used()+1});showBudget()}
+function usage(){const u=JSON.parse(localStorage.usage2||'{}');return u.m==month()?u:{m:month(),pro:0,ent:0,places:0}}
+function used(t='pro'){return usage()[t]||0}
+function spend(t='pro'){const u=usage();u[t]=(u[t]||0)+1;localStorage.usage2=JSON.stringify(u);showBudget()}
 function cap(){return +$('cap').value||CAP_DEFAULT}
-function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`Google traffic calls this month: ${used()} of ${cap()} budget (free tier 5,000)`:'Add a Google key in Settings for live traffic';}
+function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`This month: traffic ${used()}/${cap()} · tolls ${used('ent')}/100 · station searches ${used('places')}/100`:'Add a Google key in Settings for live traffic';}
 let lastFetch=0,lastKey='',watchTimer=null,watchStart=0;$('key').value=localStorage.tt||'';$('key').onchange=()=>{localStorage.tt=$('key').value;go()};
 const map=L.map('map',{zoomControl:false}).setView([41.5,-73.5],7);
 L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OSM © CARTO'}).addTo(map);
@@ -59,11 +71,15 @@ async function geo(q){const u=s=>'https://nominatim.openstreetmap.org/search?for
  if(!r[0])throw 'Address not found: '+q;return[+r[0].lat,+r[0].lon]}
 function swap(){const f=$('from').value;$('from').value=$('to').value;$('to').value=f;go()}
 function decode(e){let i=0,la=0,lo=0,o=[];while(i<e.length){for(const k of[0,1]){let r=0,sh=0,b;do{b=e.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=r&1?~(r>>1):r>>1;k?lo+=d:la+=d}o.push([la/1e5,lo/1e5])}return o}
+function tollCache(){const t=JSON.parse(localStorage.tolls||'{}');return t[A+'|'+B]&&Date.now()-t[A+'|'+B].at<30*864e5?t[A+'|'+B]:null}
+function money(m){return m?(+m.units||0)+(m.nanos||0)/1e9:0}
 async function getRoutes(){const g=$('gkey').value.trim();
  if(g){if(used()>=cap())throw 'Monthly Google budget reached. Raise it in Settings or wait until next month.';
-  const r=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':g,'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description'},
-   body:JSON.stringify({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',computeAlternativeRoutes:true})});
-  spend();const j=await r.json();if(!r.ok)throw (j.error&&j.error.message)||'Google error';
+  const wantTolls=!tollCache()&&used('ent')<100;
+  const r=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':g,'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description'+(wantTolls?',routes.travelAdvisory.tollInfo':'')},
+   body:JSON.stringify(Object.assign({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',computeAlternativeRoutes:true},wantTolls?{extraComputations:['TOLLS'],routeModifiers:{tollPasses:[$('pass').value]}}:{}))});
+  spend(wantTolls?'ent':'pro');const j=await r.json();if(!r.ok)throw (j.error&&j.error.message)||'Google error';
+  if(wantTolls){const t=JSON.parse(localStorage.tolls||'{}');t[A+'|'+B]={at:Date.now(),by:Object.fromEntries(j.routes.map(x=>[x.description||'',x.travelAdvisory&&x.travelAdvisory.tollInfo?(x.travelAdvisory.tollInfo.estimatedPrice||[]).reduce((a,m)=>a+money(m),0):0]))};localStorage.tolls=JSON.stringify(t)}
   return j.routes.map(x=>{const sec=parseInt(x.duration),st=parseInt(x.staticDuration||x.duration);return{pts:decode(x.polyline.encodedPolyline),sec,delay:Math.max(0,sec-st),m:x.distanceMeters,name:x.description}})}
  const k=$('key').value.trim();
  if(k){const j=await(await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${A}:${B}/json?key=${k}&traffic=true&maxAlternatives=3&computeTravelTimeFor=all`)).json();
@@ -71,8 +87,30 @@ async function getRoutes(){const g=$('gkey').value.trim();
  const j=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${A[1]},${A[0]};${B[1]},${B[0]}?alternatives=3&overview=full&geometries=geojson`)).json();
  return j.routes.map(r=>({pts:r.geometry.coordinates.map(c=>[c[1],c[0]]),sec:r.duration,delay:null,m:r.distance}))}
 function fmt(s){const h=Math.floor(s/3600),m=Math.round(s%3600/60);return(h?h+'h ':'')+m+'m'}
-function draw(){lines.forEach(l=>map.removeLayer(l));lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
+function draw(){lines.forEach(l=>map.removeLayer(l));lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();showTrip();
  $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'}${r.name?' via '+r.name:''} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+function routeMiles(pts){let c=[0];for(let i=1;i<pts.length;i++)c.push(c[i-1]+dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1])/1609.34);return c}
+let stopLayer=L.layerGroup().addTo(map),stopPts=[];
+function showTrip(){const r=routes[sel];if(!r)return;const mpg=+$('mpg').value,tank=+$('tank').value,ref=+$('refuel').value,price=+$('price').value;
+ const cum=routeMiles(r.pts),total=cum[cum.length-1],leg=(1-ref)*tank*mpg,gal=total/mpg;
+ stopLayer.clearLayers();stopPts=[];for(let m=leg;m<total;m+=leg){const i=cum.findIndex(c=>c>=m);stopPts.push({mile:Math.round(m),pt:r.pts[i]});
+  L.marker(r.pts[i],{icon:L.divIcon({html:'<div style="font-size:24px">⛽</div>',className:''})}).bindPopup('Planned fuel stop · mile '+Math.round(m)).addTo(stopLayer)}
+ const left=stopPts.length?null:Math.round((1-gal/tank)*100);
+ const tc=tollCache();let toll=null;if(tc){toll=tc.by[r.name||'']??Object.values(tc.by)[sel]??null}
+ $('trip').style.display='block';
+ $('trip').innerHTML=`<b>Trip cost</b> · ${total.toFixed(0)} mi<br>Fuel: ${gal.toFixed(1)} gal premium ≈ <b>$${(gal*price).toFixed(0)}</b> at $${price.toFixed(2)}/gal, ${mpg} mpg<br>
+ Tolls (E-ZPass): ${toll!=null?'<b>$'+toll.toFixed(2)+'</b>':$('gkey').value?'checking on next route lookup':'add Google key for tolls'}${toll!=null?` · Total ≈ <b>$${(gal*price+toll).toFixed(0)}</b>`:''}<br>
+ Refuel every ${leg.toFixed(0)} mi (at ${Math.round(ref*100)}% tank, ${tank} gal). ${stopPts.length?'Stop'+(stopPts.length>1?'s':'')+' at mile '+stopPts.map(s=>s.mile).join(', ')+' ('+stopPts.map(s=>Math.round(total-s.mile)+' mi before arrival').join(', ')+').':'No stop needed. You arrive with about '+left+'% tank.'}`;
+ $('stationsBtn').style.display=stopPts.length&&$('gkey').value?'flex':'none';$('stations').innerHTML=''}
+async function findStations(){if(!stopPts.length)return;if(used('places')>=100){$('stations').textContent='Station search budget used for this month.';return}
+ const s=stopPts[0],key='st|'+A+'|'+B+'|'+s.mile,c=JSON.parse(localStorage[key]||'null');let list=c&&Date.now()-c.at<7*864e5?c.list:null;
+ if(!list){$('stations').textContent='Searching…';const brands=$('brands').value.split(',').map(x=>x.trim()).filter(Boolean);
+  const r=await fetch('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'places.displayName,places.formattedAddress,places.location,places.googleMapsUri'},
+   body:JSON.stringify({textQuery:brands.join(' or ')+' gas station',includedType:'gas_station',maxResultCount:10,locationBias:{circle:{center:{latitude:s.pt[0],longitude:s.pt[1]},radius:15000}}})});
+  spend('places');const j=await r.json();if(!r.ok){$('stations').textContent=(j.error&&j.error.message)||'Search failed';return}
+  const want=brands.map(b=>b.toLowerCase());list=(j.places||[]).filter(p=>want.some(b=>(p.displayName?.text||'').toLowerCase().includes(b))).map(p=>({n:p.displayName.text,a:p.formattedAddress,u:p.googleMapsUri,lat:p.location.latitude,lon:p.location.longitude}));
+  localStorage[key]=JSON.stringify({at:Date.now(),list})}
+ $('stations').innerHTML=list.length?list.slice(0,5).map(p=>`<div class="card" style="border-color:#10b981"><b>${p.n}</b><div class="muted">${p.a}</div><div class="row" style="margin-top:6px"><a class="btn apple" target="_blank" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=d">Apple Maps</a><a class="btn waze" target="_blank" href="https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes">Waze</a></div></div>`).join(''):'<div class="muted">No matching brands near that stop. Edit brands in Settings.</div>'}
 function pick(i){sel=i;draw();map.fitBounds(lines[i].getBounds(),{padding:[20,20]});loadCams()}
 function simplify(pts,n){const s=Math.max(1,Math.floor(pts.length/n));return pts.filter((_,i)=>i%s==0).concat([pts[pts.length-1]])}
 async function loadCams(){camLayer.clearLayers();cams=[];warned.clear();$('chips').innerHTML='<span>Loading cameras…</span>';
