@@ -99,7 +99,7 @@ async function getRoutes(){const g=$('gkey').value.trim();
   const r=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':g,'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description,routes.travelAdvisory.speedReadingIntervals'+(wantTolls?',routes.travelAdvisory.tollInfo':'')},
    body:JSON.stringify(Object.assign({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',computeAlternativeRoutes:true},{extraComputations:wantTolls?['TRAFFIC_ON_POLYLINE','TOLLS']:['TRAFFIC_ON_POLYLINE']},wantTolls?{routeModifiers:{tollPasses:[$('pass').value]}}:{}))});
   spend();const j=await r.json();if(!r.ok)throw (j.error&&j.error.message)||'Google error';
-  if(wantTolls){const t=JSON.parse(localStorage.tolls||'{}');t[A+'|'+B]={at:Date.now(),by:Object.fromEntries(j.routes.map(x=>[x.description||'',x.travelAdvisory&&x.travelAdvisory.tollInfo?(x.travelAdvisory.tollInfo.estimatedPrice||[]).reduce((a,m)=>a+money(m),0):0]))};localStorage.tolls=JSON.stringify(t)}
+  if(wantTolls){const t=JSON.parse(localStorage.tolls||'{}');t[A+'|'+B]={at:Date.now(),by:Object.fromEntries(j.routes.map(x=>[x.description||'',x.travelAdvisory&&x.travelAdvisory.tollInfo?((x.travelAdvisory.tollInfo.estimatedPrice||[]).length?x.travelAdvisory.tollInfo.estimatedPrice.reduce((a,m)=>a+money(m),0):-1):0]))};localStorage.tolls=JSON.stringify(t)}
   return j.routes.map(x=>{const sec=parseInt(x.duration),st=parseInt(x.staticDuration||x.duration);return{pts:decode(x.polyline.encodedPolyline),sec,delay:Math.max(0,sec-st),m:x.distanceMeters,name:x.description,segs:((x.travelAdvisory||{}).speedReadingIntervals||[]).filter(v=>v.speed&&v.speed!='NORMAL').map(v=>({a:v.startPolylinePointIndex||0,b:v.endPolylinePointIndex||0,jam:v.speed=='TRAFFIC_JAM'}))}})}
  const k=$('key').value.trim();
  if(k){const j=await(await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${A}:${B}/json?key=${k}&traffic=true&maxAlternatives=3&computeTravelTimeFor=all`)).json();
@@ -108,7 +108,11 @@ async function getRoutes(){const g=$('gkey').value.trim();
  return j.routes.map(r=>({pts:r.geometry.coordinates.map(c=>[c[1],c[0]]),sec:r.duration,delay:null,m:r.distance}))}
 function fmt(s){const h=Math.floor(s/3600),m=Math.round(s%3600/60);return(h?h+'h ':'')+m+'m'}
 let segLayer=L.layerGroup().addTo(map);
-function tollFor(r,i){const tc=tollCache();if(!tc)return null;return tc.by[r.name||'']??null}
+// Published 2026 E-ZPass rates (non-NY E-ZPass) for the Boston–Collegeville corridor via Mass Pike, Henry Hudson Br, NJ Tpk 18E–6, PA Tpk DRB–326
+const CORRIDOR={S:48.01,N:56.82};
+function tollFor(r,i){const tc=tollCache();if(!tc)return null;let t=tc.by[r.name||''];if(t==null)return null;
+ if(t<0){const south=A&&B&&A[0]>B[0];const nearBoston=p=>Math.abs(p[0]-42.37)<0.3&&Math.abs(p[1]+71.06)<0.4,nearCville=p=>Math.abs(p[0]-40.19)<0.2&&Math.abs(p[1]+75.45)<0.3;
+  if((nearBoston(A)&&nearCville(B))||(nearBoston(B)&&nearCville(A)))window._tollEst=true;return south?CORRIDOR.S:CORRIDOR.N;return null}window._tollEst=false;return t}
 function costOf(r,i){const g=r.m/1609.34/VEH[cur].mpg*VEH[cur].price,t=tollFor(r,i);return{fuel:g,toll:t,total:g+(t||0)}}
 function slowMiles(r){let sm=0,jm=0;if(!r.segs)return null;const c=routeMiles(r.pts);for(const g of r.segs){const d=c[Math.min(g.b,c.length-1)]-c[g.a];g.jam?jm+=d:sm+=d}return{sm,jm}}
 function draw(){lines.forEach(l=>map.removeLayer(l));segLayer.clearLayers();lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
@@ -138,10 +142,10 @@ function showTrip(){showEff();const r=routes[sel];if(!r)return;const mpg=VEH[cur
  stopLayer.clearLayers();stopPts=[];for(let m=leg;m<total;m+=leg){const i=cum.findIndex(c=>c>=m);stopPts.push({mile:Math.round(m),pt:r.pts[i]});
   L.marker(r.pts[i],{icon:L.divIcon({html:'<div style="font-size:24px">⛽</div>',className:''})}).bindPopup('Planned fuel stop · mile '+Math.round(m)).addTo(stopLayer)}
  const left=stopPts.length?null:Math.round((1-gal/tank)*100);
- const tc=tollCache();let toll=null;if(tc){toll=tc.by[r.name||'']??Object.values(tc.by)[sel]??null}
+ const tc=tollCache();let toll=null;if(tc){toll=tollFor(r,sel)}
  $('trip').style.display='block';
  $('trip').innerHTML=`<b>Trip cost</b> · ${total.toFixed(0)} mi<br>Fuel: ${gal.toFixed(1)} gal ${(VEH[cur].fuel||'').toLowerCase()} ≈ <b>$${(gal*price).toFixed(0)}</b> at $${price.toFixed(2)}/gal, ${mpg} mpg<br>
- Tolls (E-ZPass): ${toll!=null?'<b>$'+toll.toFixed(2)+'</b>':$('gkey').value?'checking on next route lookup':'add Google key for tolls'}${toll!=null?` · Total ≈ <b>$${(gal*price+toll).toFixed(0)}</b>`:''}<br>
+ Tolls (E-ZPass): ${toll!=null?'<b>$'+toll.toFixed(2)+'</b>'+(window._tollEst?' (est. from agency rates, non-NY E-ZPass)':''):$('gkey').value?'checking on next route lookup':'add Google key for tolls'}${toll!=null?` · Total ≈ <b>$${(gal*price+toll).toFixed(0)}</b>`:''}<br>
  Refuel every ${leg.toFixed(0)} mi (at ${Math.round(ref*100)}% tank, ${tank} gal). ${stopPts.length?'Stop'+(stopPts.length>1?'s':'')+' at mile '+stopPts.map(s=>s.mile).join(', ')+' ('+stopPts.map(s=>Math.round(total-s.mile)+' mi before arrival').join(', ')+').':'No stop needed. You arrive with about '+left+'% tank.'}`;
  $('stationsBtn').style.display=stopPts.length&&$('gkey').value?'flex':'none';$('stations').innerHTML=''}
 function showSegs(){const r=routes[sel],el=$('segs');if(!r||!r.segs){el.innerHTML=$('gkey').value?'':'<div class="muted">Add a Google key to see slow and jammed stretches.</div>';return}
