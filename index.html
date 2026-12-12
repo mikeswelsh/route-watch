@@ -5,36 +5,69 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0f14;color:#e8eef5;font:16px -apple-system,system-ui,sans-serif}
-#map{position:fixed;inset:0}.dark{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
-#panel{position:fixed;left:0;right:0;bottom:0;max-height:48vh;overflow:auto;background:#121820ee;border-radius:18px 18px 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));z-index:1000}
-input{width:100%;padding:12px;margin:4px 0;border-radius:10px;border:1px solid #2a3440;background:#0b0f14;color:#fff;font-size:16px}
-.row{display:flex;gap:8px;flex-wrap:wrap}button,a.btn{flex:1;min-height:52px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-size:17px;font-weight:600;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:0 10px}
-.sec{background:#1f2937}.waze{background:#33ccff;color:#000}.apple{background:#fff;color:#000}
-.card{padding:10px;border-radius:12px;background:#1a222c;margin:6px 0;border-left:6px solid #2563eb}.card.sel{outline:2px solid #fff}
-.big{font-size:22px;font-weight:700}.muted{color:#94a3b8;font-size:13px}.bad{color:#f87171}
-#alert{position:fixed;top:env(safe-area-inset-top);left:0;right:0;margin:10px;padding:16px;border-radius:14px;background:#dc2626;font-size:22px;font-weight:700;text-align:center;z-index:1100;display:none}
-.chips span{display:inline-block;padding:4px 10px;border-radius:99px;margin:2px;font-size:13px;background:#1f2937}
-details{margin-top:8px}</style></head><body>
+:root{--bg:#000;--sheet:rgba(28,28,30,.86);--card:#2c2c2e;--card2:#3a3a3c;--txt:#fff;--sub:#8e8e93;--blue:#0a84ff;--green:#30d158;--red:#ff453a;--orange:#ff9f0a;--waze:#33ccff;--sep:rgba(84,84,88,.6)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overscroll-behavior:none}
+#map{position:fixed;inset:0}.dark{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7)}
+.leaflet-control-attribution{background:transparent!important;color:#666!important;font-size:9px}.leaflet-control-attribution a{color:#777!important}
+.glass{background:var(--sheet);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6)}
+/* search card */
+#top{position:fixed;z-index:1001;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 10px);border-radius:16px;padding:6px 6px 6px 12px;display:flex;align-items:center;gap:8px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+#top .stack{flex:1;min-width:0}#top .ln{display:flex;align-items:center;gap:10px}#top .ln+.ln{border-top:1px solid var(--sep)}
+.dotA{width:10px;height:10px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px rgba(10,132,255,.3);flex:none}.dotB{width:10px;height:10px;border-radius:3px;background:var(--red);flex:none}
+#top input{border:0;background:transparent;padding:10px 0;margin:0;font-size:16px;color:var(--txt);width:100%;outline:none;text-overflow:ellipsis}
+.icon{flex:none;width:44px;height:44px;min-height:44px;border-radius:50%;padding:0;background:var(--card);color:var(--txt);font-size:20px;display:flex;align-items:center;justify-content:center;border:0}
+/* floating map buttons */
+#fab{position:fixed;z-index:1001;right:10px;top:calc(env(safe-area-inset-top) + 124px);display:flex;flex-direction:column;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+#fab button{width:46px;height:46px;min-height:46px;border-radius:0;background:transparent;color:var(--blue);font-size:20px;padding:0;flex:none}#fab button+button{border-top:1px solid var(--sep)}#fab button.on{color:var(--green)}
+/* bottom sheet */
+#panel{position:fixed;left:0;right:0;bottom:0;height:88vh;z-index:1000;border-radius:22px 22px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.5);transform:translateY(calc(88vh - var(--peek,250px)));transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column}
+#panel.half{transform:translateY(38vh)}#panel.full{transform:translateY(0)}#panel.drag{transition:none}
+#grab{padding:8px 0 4px;touch-action:none;cursor:grab;flex:none}#grab i{display:block;width:38px;height:5px;border-radius:3px;background:#636366;margin:0 auto}
+#body{overflow:auto;padding:4px 14px calc(18px + env(safe-area-inset-bottom));flex:1;-webkit-overflow-scrolling:touch}
+#panel:not(.half):not(.full) #body{overflow:hidden}
+input,select,button{font-family:inherit}input{width:100%;padding:12px;margin:4px 0;border-radius:10px;border:0;background:var(--card);color:#fff;font-size:16px}select{appearance:none}
+.row{display:flex;gap:8px;flex-wrap:wrap}button,a.btn{flex:1;min-height:50px;border:0;border-radius:14px;background:var(--blue);color:#fff;font-size:17px;font-weight:600;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:0 12px;font-family:inherit}
+button:active,a.btn:active{opacity:.7}.sec{background:var(--card);color:var(--blue)}.waze{background:var(--waze);color:#00232e}.apple{background:var(--blue);color:#fff}
+/* ETA hero */
+#peek{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:2px 0 10px}
+#peek .eta{font-size:30px;font-weight:700;letter-spacing:-.5px;color:var(--green)}#peek .eta.slow{color:var(--orange)}#peek .eta.bad{color:var(--red)}
+#peek .meta{color:var(--sub);font-size:15px}#peek .arr{text-align:right;font-size:15px;color:var(--sub)}#peek .arr b{display:block;color:var(--txt);font-size:20px}
+.go{min-height:56px;font-size:19px;border-radius:16px}
+.h{font-size:13px;font-weight:600;color:var(--sub);text-transform:uppercase;letter-spacing:.4px;margin:16px 4px 6px}
+.card{padding:12px 14px;border-radius:14px;background:var(--card);margin:8px 0;border-left:0!important;position:relative}
+#routes .card{padding-left:30px}#routes .card::before{content:"";position:absolute;left:12px;top:16px;width:8px;height:8px;border-radius:50%;background:var(--c,var(--blue))}
+.card.sel{background:#1c3a5e;outline:0;box-shadow:inset 0 0 0 2px var(--blue)}
+.big{font-size:21px;font-weight:700}.muted{color:var(--sub);font-size:13px}.bad{color:var(--red)}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(48,209,88,.18);color:var(--green);margin-left:6px;vertical-align:3px}
+#segs .card{border-left:0}#segs .card .lvl{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+/* Waze-style alert bubble */
+#alert{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;padding:14px 18px;border-radius:20px;background:#fff;color:#111;font-size:21px;font-weight:700;z-index:1100;display:none;box-shadow:0 10px 30px rgba(0,0,0,.5);border-left:10px solid var(--red)}
+.chips span{display:inline-block;padding:5px 11px;border-radius:99px;margin:3px;font-size:13px;background:var(--card)}
+details{margin-top:10px;background:var(--card);border-radius:14px;padding:4px 12px 10px}details summary{padding:10px 0;font-size:15px;color:var(--txt)!important;list-style:none}details summary::after{content:"›";float:right;color:var(--sub);transition:.2s}details[open] summary::after{transform:rotate(90deg)}
+details input,details select{background:var(--card2)!important;border:0!important}
+table td{padding:3px 0;border-bottom:1px solid var(--sep)}
+.pinA{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.6)}
+.pinB{width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--red);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+@media (min-width:760px){#panel{left:12px;right:auto;width:400px;bottom:12px;height:calc(100vh - 24px - 120px);border-radius:22px;transform:none!important}#grab{display:none}#panel #body{overflow:auto!important}#top{right:auto;width:400px;left:12px}#fab{top:12px}}
+</style></head><body>
 <div id="map"></div><div id="alert"></div>
-<div id="panel">
-<input id="from" value="67 Tremont St, Charlestown, MA 02129">
-<input id="to" value="32 Addison Lane, Collegeville, PA 19426">
-<div class="row"><button onclick="go()">Map route</button><button class="sec" onclick="swap()">⇅ Swap</button></div>
-<div class="row" style="margin-top:8px"><button class="sec" id="refreshBtn" onclick="manual()">↻ Refresh traffic</button><button class="sec" id="watchBtn" onclick="toggleWatch()">Start trip watch</button></div>
+<div id="top" class="glass"><div class="stack"><div class="ln"><span class="dotA"></span><input id="from" value="67 Tremont St, Charlestown, MA 02129" aria-label="From" enterkeyhint="go" onkeydown="if(event.key=='Enter')go()"></div><div class="ln"><span class="dotB"></span><input id="to" value="32 Addison Lane, Collegeville, PA 19426" aria-label="To" enterkeyhint="go" onkeydown="if(event.key=='Enter')go()"></div></div><button class="icon" onclick="swap()" aria-label="Swap">⇅</button></div>
+<div id="fab" class="glass"><button onclick="locateMe()" aria-label="Show my location">➤</button><button onclick="manual()" aria-label="Refresh traffic">↻</button><button id="camFab" onclick="toggleDrive()" aria-label="Camera alerts">📷</button><button onclick="fitRoute()" aria-label="Show whole route">⤢</button></div>
+<div id="panel" class="glass"><div id="grab"><i></i></div><div id="body">
+<div id="peek"><div><div class="eta" id="etaBig">—</div><div class="meta" id="etaMeta">Finding route…</div></div><div class="arr" id="etaArr"></div></div>
+<div class="row"><a class="btn apple go" id="apple" target="_blank">Go · Apple Maps</a><a class="btn waze go" id="waze" target="_blank">Go · Waze</a></div>
+<div class="row" style="margin-top:8px"><button onclick="go()" class="sec">Reroute</button>
+<button class="sec" id="refreshBtn" onclick="manual()">↻ Refresh</button><button class="sec" id="watchBtn" onclick="toggleWatch()">Start trip watch</button></div>
 <div id="budget" class="muted" style="margin-top:6px"></div>
 <div id="status" class="muted" style="margin:6px 0"></div>
-<div id="routes"></div>
-<div id="eff" class="card" style="border-color:#a855f7;display:none"></div>
-<div id="trip" class="card" style="border-color:#10b981;display:none"></div>
+<div class="h">Routes</div><div id="routes"></div><div id="segs"></div>
+<div class="h">Trip cost &amp; fuel</div><div id="trip" class="card" style="display:none"></div>
+<div id="eff" class="card" style="display:none"></div>
 <div class="row" style="margin-top:6px"><button class="sec" id="stationsBtn" onclick="findStations()" style="display:none">⛽ Find stations near planned stop</button></div>
 <div id="stations"></div>
-<div id="segs" style="margin-top:6px"></div>
+
 <div class="row" style="margin-top:6px"><button class="sec" onclick="noTolls()">Compare a no-toll route</button></div><div id="nt" class="muted" style="margin:4px 0"></div>
-<div class="chips" id="chips"></div>
-<div class="row" style="margin-top:8px">
-<a class="btn apple" id="apple" target="_blank">Apple Maps (CarPlay)</a>
-<a class="btn waze" id="waze" target="_blank">Waze (CarPlay + police)</a></div>
+<div class="h">Cameras on route</div><div class="chips" id="chips"></div>
 <div class="row" style="margin-top:8px"><button class="sec" id="drive" onclick="toggleDrive()">Start camera alerts (GPS)</button></div>
 <details><summary class="muted">Settings</summary>
 <input id="gkey" placeholder="Google Maps API key (Routes API, live traffic)">
@@ -51,7 +84,7 @@ details{margin-top:8px}</style></head><body>
 <label class="muted">Monthly route-check budget (Google free tier is 1,000 with traffic segments and tolls) <input id="cap" type="number" min="50" step="50"></label>
 <div class="muted">Cameras come from OpenStreetMap / DeFlock community data and may be incomplete. Trip watch refreshes every 15 min, or every 10 min while camera alerts are on. It pauses when the screen is off and stops after 8 hours.</div>
 <div id="log" class="muted"></div></details>
-</div>
+</div></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -76,12 +109,12 @@ function usage(){const u=JSON.parse(localStorage.usage2||'{}');return u.m==month
 function used(t='ent'){return usage()[t]||0}
 function spend(t='ent'){const u=usage();u[t]=(u[t]||0)+1;localStorage.usage2=JSON.stringify(u);showBudget()}
 function cap(){return +$('cap').value||CAP_DEFAULT}
-function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`Google this month: ${used()}/${cap()} route checks (free 1,000) · ${used('places')}/100 station searches`:'Add a Google key in Settings for live traffic';}
+function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`Google this month: ${used()}/${cap()} route checks (free 1,000) · ${used('places')}/100 station searches · ${used('pro')}/4,000 detour checks`:'Add a Google key in Settings for live traffic';}
 let lastFetch=0,lastKey='',watchTimer=null,watchStart=0;$('key').value=localStorage.tt||'';$('key').onchange=()=>{localStorage.tt=$('key').value;go()};
 const map=L.map('map',{zoomControl:false}).setView([41.5,-73.5],7);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap',className:'dark'}).addTo(map);
 let traffic,lines=[],camLayer=L.layerGroup().addTo(map),cams=[],routes=[],sel=0,timer,A,B,watch,me,warned=new Set();
-const colors=['#3b82f6','#a855f7','#f59e0b','#10b981'];
+const colors=['#0a84ff','#64d2ff','#bf5af2','#30d158'];
 const types={speed:['Speed camera','#ef4444','📷'],red:['Red-light camera','#f97316','🚦'],flock:['Flock / ALPR camera','#eab308','👁']};
 const KNOWN={'67 tremont st, charlestown, ma 02129':[42.3755355,-71.0570282],'32 addison lane, collegeville, pa 19426':[40.1902385,-75.450733]};
 async function geo(q){const kq=q.trim().toLowerCase();if(KNOWN[kq])return KNOWN[kq];
@@ -107,7 +140,7 @@ async function getRoutes(){const g=$('gkey').value.trim();
  const j=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${A[1]},${A[0]};${B[1]},${B[0]}?alternatives=3&overview=full&geometries=geojson`)).json();
  return j.routes.map(r=>({pts:r.geometry.coordinates.map(c=>[c[1],c[0]]),sec:r.duration,delay:null,m:r.distance}))}
 function fmt(s){const h=Math.floor(s/3600),m=Math.round(s%3600/60);return(h?h+'h ':'')+m+'m'}
-let segLayer=L.layerGroup().addTo(map);
+let segLayer=L.layerGroup().addTo(map),detLayer=L.layerGroup().addTo(map);
 // Published 2026 E-ZPass rates (non-NY E-ZPass) for the Boston–Collegeville corridor via Mass Pike, Henry Hudson Br, NJ Tpk 18E–6, PA Tpk DRB–326
 const CORRIDOR={S:48.01,N:56.82};
 function tollFor(r,i){const tc=tollCache();if(!tc)return null;let t=tc.by[r.name||''];if(t==null)return null;
@@ -115,10 +148,10 @@ function tollFor(r,i){const tc=tollCache();if(!tc)return null;let t=tc.by[r.name
   if((nearBoston(A)&&nearCville(B))||(nearBoston(B)&&nearCville(A)))window._tollEst=true;const ny=$('pass').value==='US_NY_EZPASSNY';return south?(ny?42.56:CORRIDOR.S):(ny?51.37:CORRIDOR.N);return null}window._tollEst=false;return t}
 function costOf(r,i){const g=r.m/1609.34/VEH[cur].mpg*VEH[cur].price,t=tollFor(r,i);return{fuel:g,toll:t,total:g+(t||0)}}
 function slowMiles(r){let sm=0,jm=0;if(!r.segs)return null;const c=routeMiles(r.pts);for(const g of r.segs){const d=c[Math.min(g.b,c.length-1)]-c[g.a];g.jam?jm+=d:sm+=d}return{sm,jm}}
-function draw(){lines.forEach(l=>map.removeLayer(l));segLayer.clearLayers();lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
+function draw(){lines.forEach(l=>map.removeLayer(l));segLayer.clearLayers();detLayer.clearLayers();lines=routes.map((r,i)=>L.polyline(r.pts,{color:i==sel?colors[i]:'#8fb8e8',weight:i==sel?7:6,opacity:i==sel?1:.55,lineCap:'round'}).addTo(map).on('click',()=>pick(i)));if(casing)map.removeLayer(casing);casing=L.polyline(routes[sel].pts,{color:'#fff',weight:11,opacity:.9,interactive:false}).addTo(map);lines[sel].bringToFront();pins();peek();
 
- $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'}${r.name?' via '+r.name:''} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')
- const rs=routes[sel];if(rs.segs)for(const g of rs.segs)L.polyline(rs.pts.slice(g.a,g.b+1),{color:g.jam?'#dc2626':'#f97316',weight:9,opacity:.95}).addTo(segLayer);
+ $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="--c:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span>${i==0?'<span class="tag">Fastest</span>':''} · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i+' · ':''}${r.name?'via '+r.name+' · ':''}ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')
+ const rs=routes[sel];if(rs.segs)for(const g of rs.segs)L.polyline(rs.pts.slice(g.a,g.b+1),{color:g.jam?'#ff453a':'#ff9f0a',weight:7,opacity:1,lineCap:'round'}).addTo(segLayer);
  const base=routes[0],bc=costOf(base,0);
  document.querySelectorAll('#routes .card').forEach((el,i)=>{const r=routes[i],c=costOf(r,i),sl=slowMiles(r);let h='<div class="muted">';
   h+=`Fuel ≈ $${c.fuel.toFixed(0)}${c.toll!=null?' · tolls $'+c.toll.toFixed(2):''}`+(sl?` · slow ${sl.sm.toFixed(1)} mi, jammed ${sl.jm.toFixed(1)} mi`:'')+'</div>';
@@ -150,7 +183,68 @@ function showTrip(){showEff();const r=routes[sel];if(!r)return;const mpg=VEH[cur
  $('stationsBtn').style.display=stopPts.length&&$('gkey').value?'flex':'none';$('stations').innerHTML=''}
 function showSegs(){const r=routes[sel],el=$('segs');if(!r||!r.segs){el.innerHTML=$('gkey').value?'':'<div class="muted">Add a Google key to see slow and jammed stretches.</div>';return}
  const c=routeMiles(r.pts),total=c[c.length-1];const list=r.segs.map(g=>({...g,from:c[g.a],len:c[Math.min(g.b,c.length-1)]-c[g.a]})).filter(g=>g.len>=0.3).sort((x,y)=>(y.jam-x.jam)||(y.len-x.len)).slice(0,6);
- el.innerHTML=list.length?'<b>Trouble spots</b>'+list.map(g=>`<div class="card" style="border-color:${g.jam?'#dc2626':'#f97316'}" onclick="map.fitBounds(L.latLngBounds(routes[sel].pts.slice(${g.a},${g.b+1})),{padding:[40,40]})">${g.jam?'Jammed':'Slow'} · ${g.len.toFixed(1)} mi starting at mile ${g.from.toFixed(0)} <span class="muted">(${(total-g.from).toFixed(0)} mi before arrival) · tap to view</span></div>`).join(''):'<div class="muted">No slow stretches on this route right now.</div>'}
+ el.innerHTML=list.length?'<div class="h">Trouble spots</div>'+list.map(g=>`<div class="card" style="border-color:${g.jam?'#dc2626':'#f97316'}" onclick="spot(${g.a},${g.b},this)"><span class="lvl" style="background:${g.jam?'#ff453a':'#ff9f0a'}"></span><b>${g.jam?'Jammed':'Slow'}</b> · ${g.len.toFixed(1)} mi starting at mile ${g.from.toFixed(0)} <span class="muted">(${(total-g.from).toFixed(0)} mi before arrival) · tap for ways around</span><div class="det" onclick="event.stopPropagation()"></div></div>`).join(''):'<div class="muted">No slow stretches on this route right now.</div>'}
+
+// ---- Route around a trouble spot ----
+function km(p,q){const x=(q[1]-p[1])*111.32*Math.cos(p[0]*Math.PI/180),y=(q[0]-p[0])*110.57;return Math.hypot(x,y)}
+function nearSeg(pts,seg){const m=seg[Math.floor(seg.length/2)];let best=1e9;for(let i=0;i<pts.length;i+=2)best=Math.min(best,km(pts[i],m));return best}
+function fmtD(s){const m=Math.round(s/60);return (m>0?'+':m<0?'−':'±')+Math.abs(m)+' min'}
+function gmaps(via){return `https://www.google.com/maps/dir/?api=1&origin=${A[0]},${A[1]}&destination=${B[0]},${B[1]}&waypoints=${via[0].toFixed(5)},${via[1].toFixed(5)}&travelmode=driving`}
+function spot(a,b,el){const r=routes[sel],seg=r.pts.slice(a,b+1);detLayer.clearLayers();
+ map.fitBounds(L.latLngBounds(seg),{paddingTopLeft:[30,130],paddingBottomRight:[60,sheetH()+20],maxZoom:13});
+ document.querySelectorAll('#segs .det').forEach(d=>d.innerHTML='');const box=el.querySelector('.det');
+ const alts=routes.map((x,i)=>({x,i})).filter(o=>o.i!=sel&&nearSeg(o.x.pts,seg)>1.5);
+ let h='<div style="margin-top:6px">';
+ h+=alts.length?'<b>Routes that skip this spot</b>'+alts.map(o=>`<div class="row" style="margin:4px 0"><span style="color:${colors[o.i]}">●</span> ${o.x.name||'Alternate'}: ${fmtD(o.x.sec-r.sec)}, ${((o.x.m-r.m)/1609.34>=0?'+':'')}${((o.x.m-r.m)/1609.34).toFixed(0)} mi <button onclick="pick(${o.i})">Use</button></div>`).join(''):'<div class="muted">None of the current alternates avoid this spot.</div>';
+ h+=$('gkey').value.trim()?`<button onclick="detour(${a},${b},this)" style="margin-top:6px">Find a detour around it (2 Google checks)</button><div class="dres"></div>`:'<div class="muted">Add a Google key to search for a detour.</div>';
+ box.innerHTML=h+'</div>'}
+async function detour(a,b,btn){const r=routes[sel],seg=r.pts.slice(a,b+1),res=btn.nextElementSibling;
+ const ck='det|'+A+'|'+B+'|'+seg[0]+'|'+seg[seg.length-1],c=JSON.parse(sessionStorage[ck]||'null');
+ let out=c&&Date.now()-c.at<10*60e3?c.out:null;
+ if(!out){if(used('pro')>=4000){res.textContent='Monthly detour budget reached.';return}
+  btn.disabled=true;res.textContent='Looking for detours…';
+  const s0=seg[0],s1=seg[seg.length-1],mid=seg[Math.floor(seg.length/2)],L1=Math.max(km(s0,s1),1);
+  const dx=(s1[1]-s0[1])*111.32*Math.cos(mid[0]*Math.PI/180),dy=(s1[0]-s0[0])*110.57,n=Math.hypot(dx,dy)||1;
+  const off=Math.min(15,Math.max(4,L1*0.7));
+  const vias=[1,-1].map(sg=>[mid[0]+sg*(dx/n)*off/110.57,mid[1]-sg*(dy/n)*off/(111.32*Math.cos(mid[0]*Math.PI/180))]);
+  out=[];
+  for(const v of vias){try{const q=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description'},
+    body:JSON.stringify({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},intermediates:[{via:true,location:{latLng:{latitude:v[0],longitude:v[1]}}}],travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE'})});
+    spend('pro');const j=await q.json();const x=j.routes&&j.routes[0];if(!x)continue;
+    const pts=decode(x.polyline.encodedPolyline);if(nearSeg(pts,seg)<1.5)continue;
+    out.push({via:v,pts,sec:parseInt(x.duration),m:x.distanceMeters,name:x.description})}catch(e){}}
+  sessionStorage[ck]=JSON.stringify({at:Date.now(),out});btn.disabled=false}
+ out.sort((p,q)=>p.sec-q.sec);
+ out.forEach((d,i)=>L.polyline(d.pts,{color:'#22d3ee',weight:5,dashArray:'8 8',opacity:i?0.55:0.95}).addTo(detLayer));
+ if(out.length)map.fitBounds(L.latLngBounds(out.flatMap(d=>d.pts.filter((_,k)=>k%5==0)).filter(p=>km(p,seg[0])<60||km(p,seg[seg.length-1])<60)),{padding:[40,40]});
+ res.innerHTML=out.length?out.map(d=>{const t=d.sec-r.sec,mi=(d.m-r.m)/1609.34;const fuel=mi/VEH[cur].mpg*VEH[cur].price;
+   return `<div class="row" style="margin:4px 0"><span style="color:#22d3ee">┅</span> via ${d.name||'side roads'}: <b>${fmtD(t)}</b>, ${mi>=0?'+':''}${mi.toFixed(0)} mi (${fuel>=0?'+':'−'}$${Math.abs(fuel).toFixed(2)} fuel)${t<0?' <b style="color:#10b981">faster</b>':''} <a class="btn" href="${gmaps(d.via)}" target="_blank">Drive in Google Maps</a></div>`}).join('')+'<div class="muted">Detour times include current traffic. Toll changes not priced. Google Maps opens with the detour as a stop and works in CarPlay.</div>'
+  :'<div class="muted">No useful detour found; staying on this route is likely best.</div>'}
+
+// ---- Apple/Waze style UI helpers ----
+let casing=null,pinLayer=L.layerGroup().addTo(map);
+function pins(){pinLayer.clearLayers();if(!A||!B)return;
+ L.marker(A,{icon:L.divIcon({html:'<div class="pinA"></div>',className:'',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(pinLayer);
+ L.marker(B,{icon:L.divIcon({html:'<div class="pinB"></div>',className:'',iconSize:[28,28],iconAnchor:[14,30]})}).addTo(pinLayer)}
+function peek(){const r=routes[sel];if(!r)return;const d=r.delay||0,e=$('etaBig');e.textContent=fmt(r.sec);e.className='eta'+(d>1200?' bad':d>480?' slow':'');
+ const c=costOf(r,sel);$('etaMeta').textContent=`${(r.m/1609.34).toFixed(0)} mi`+(d>60?` · +${Math.round(d/60)} min traffic`:' · light traffic')+(c.toll!=null?` · $${c.toll.toFixed(0)} tolls`:'');
+ $('etaArr').innerHTML=`<b>${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</b>arrival`}
+function fitRoute(){if(lines[sel])map.fitBounds(lines[sel].getBounds(),{paddingTopLeft:[20,130],paddingBottomRight:[60,sheetH()+20]})}
+function sheetH(){const p=$('panel');if(innerWidth>=760)return 20;return p.classList.contains('full')?innerHeight*.85:p.classList.contains('half')?innerHeight*.5:peekPx()}
+function peekPx(){const b=$('body');const g=$('watchBtn').getBoundingClientRect(),t=b.getBoundingClientRect();return Math.max(200,Math.round(g.bottom-t.top+14))}
+function setPeek(){$('panel').style.setProperty('--peek',peekPx()+'px')}
+function locateMe(){if(!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];
+ if(!me)me=L.marker(ll,{icon:L.divIcon({html:'<div class="pinA"></div>',className:'',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(map);me.setLatLng(ll);map.setView(ll,14)},()=>{$('status').textContent='Location unavailable'},{enableHighAccuracy:true,timeout:10000})}
+(function sheet(){const p=$('panel'),g=$('grab'),st=['peek','half','full'];let y0=null,t0=0,base=0;
+ const cur=()=>p.classList.contains('full')?2:p.classList.contains('half')?1:0;
+ const set=k=>{p.classList.remove('half','full');if(k)p.classList.add(st[k]);if(k==0)$('body').scrollTop=0};
+ const offs=()=>[innerHeight*.88-peekPx(),innerHeight*.38,0];
+ g.addEventListener('pointerdown',e=>{y0=e.clientY;t0=Date.now();base=offs()[cur()];p.classList.add('drag');g.setPointerCapture(e.pointerId)});
+ g.addEventListener('pointermove',e=>{if(y0==null)return;const y=Math.max(0,Math.min(offs()[0],base+e.clientY-y0));p.style.transform=`translateY(${y}px)`});
+ g.addEventListener('pointerup',e=>{if(y0==null)return;const dy=e.clientY-y0,fast=Math.abs(dy)/(Date.now()-t0)>.5;p.classList.remove('drag');p.style.transform='';
+  if(Math.abs(dy)<6){set((cur()+1)%3)}else{const y=base+dy,o=offs();let k=o.map((v,i)=>[Math.abs(v-y),i]).sort((a,b)=>a[0]-b[0])[0][1];if(fast)k=Math.max(0,Math.min(2,cur()+(dy<0?1:-1)));set(k)}y0=null});
+ $('body').addEventListener('click',e=>{if(cur()==0&&!e.target.closest('a,button,input,select,summary'))set(1)});
+ addEventListener('resize',setPeek);setTimeout(setPeek,300)})();
 async function noTolls(){const k='nt|'+A+'|'+B,c=JSON.parse(localStorage[k]||'null');let r=c&&Date.now()-c.at<6*3600e3?c.r:null;
  if(!r){if(used()>=cap()){$('nt').textContent='Monthly budget reached.';return}$('nt').textContent='Checking no-toll route…';
   const q=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.description'},
@@ -167,7 +261,7 @@ async function findStations(){if(!stopPts.length)return;if(used('places')>=100){
   const want=brands.map(b=>b.toLowerCase());list=(j.places||[]).filter(p=>want.some(b=>(p.displayName?.text||'').toLowerCase().includes(b))).map(p=>({n:p.displayName.text,a:p.formattedAddress,u:p.googleMapsUri,lat:p.location.latitude,lon:p.location.longitude}));
   localStorage[key]=JSON.stringify({at:Date.now(),list})}
  $('stations').innerHTML=list.length?list.slice(0,5).map(p=>`<div class="card" style="border-color:#10b981"><b>${p.n}</b><div class="muted">${p.a}</div><div class="row" style="margin-top:6px"><a class="btn apple" target="_blank" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=d">Apple Maps</a><a class="btn waze" target="_blank" href="https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes">Waze</a></div></div>`).join(''):'<div class="muted">No matching brands near that stop. Edit brands in Settings.</div>'}
-function pick(i){sel=i;draw();map.fitBounds(lines[i].getBounds(),{paddingTopLeft:[20,20],paddingBottomRight:[20,innerHeight*0.5]});loadCams()}
+function pick(i){sel=i;draw();fitRoute();loadCams()}
 function simplify(pts,n){const s=Math.max(1,Math.floor(pts.length/n));return pts.filter((_,i)=>i%s==0).concat([pts[pts.length-1]])}
 const OVP=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 async function overpass(q){for(const u of OVP){try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q)});if(r.ok){const j=await r.json();if(j.elements)return j}}catch(e){}}throw 'camera data unavailable'}
@@ -200,9 +294,9 @@ function tick(){if(Date.now()-watchStart>WATCH_MAX){toggleWatch();$('status').te
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchTimer&&Date.now()-lastFetch>10*60e3)refresh(false,true)});
 function dist(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)/2*r),y=(c-a)*r;return Math.hypot(x,y)*6371e3}
 function say(t){$('alert').textContent=t;$('alert').style.display='block';navigator.vibrate?.([300,100,300]);try{speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch(e){}setTimeout(()=>$('alert').style.display='none',6000)}
-function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;$('drive').textContent='Start camera alerts (GPS)';return}
- $('drive').textContent='Stop camera alerts';say('Camera alerts on');
- watch=navigator.geolocation.watchPosition(p=>{const{latitude:a,longitude:o}=p.coords;if(!me)me=L.circleMarker([a,o],{radius:9,color:'#fff',fillColor:'#3b82f6',fillOpacity:1}).addTo(map);me.setLatLng([a,o]);map.panTo([a,o]);
+function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;$('drive').textContent='Start camera alerts (GPS)';$('camFab').classList.remove('on');return}
+ $('drive').textContent='Stop camera alerts';$('camFab').classList.add('on');say('Camera alerts on');
+ watch=navigator.geolocation.watchPosition(p=>{const{latitude:a,longitude:o}=p.coords;if(!me)me=L.marker([a,o],{icon:L.divIcon({html:'<div class="pinA"></div>',className:'',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(map);me.setLatLng([a,o]);map.panTo([a,o]);
   for(const c of cams){const d=dist(a,o,c.lat,c.lon);if(d<500&&!warned.has(c.id)){warned.add(c.id);say(types[c.k][0]+' ahead, '+Math.round(d*3.28/50)*50+' feet')}}},null,{enableHighAccuracy:true})}
 showBudget();go();
 </script></body></html>
