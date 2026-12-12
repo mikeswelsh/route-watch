@@ -67,7 +67,7 @@ function loadVeh(){$('veh').innerHTML=VEH.map((v,i)=>`<option value="${i}" ${i==
 function addVeh(){const name=prompt('Vehicle name (year make model)');if(!name)return;const mpg=+prompt('Your average highway mpg','25')||25,tank=+prompt('Tank size (gallons)','15')||15;
  const fuel=prompt('Fuel: Regular, Premium, or Diesel','Regular')||'Regular';VEH.push({name,mpg,tank,price:fuel.toLowerCase().startsWith('p')?4.65:fuel.toLowerCase().startsWith('d')?5.6:3.5,cruise:70,mass:4000,cd:0.30,area:2.4,fuel,specs:[]});cur=VEH.length-1;saveVeh();loadVeh();showTrip();draw()}
 function delVeh(){if(VEH.length<2){alert('Keep at least one vehicle.');return}if(!confirm('Delete '+VEH[cur].name+'?'))return;VEH.splice(cur,1);cur=0;saveVeh();loadVeh();if(routes.length)draw()}
-const DEF={refuel:0.5,brands:'Shell, Mobil, Exxon, Chevron, Costco',pass:'US_NY_EZPASSNY'};
+const DEF={refuel:0.5,brands:'Shell, Mobil, Exxon, Chevron, Costco',pass:'US_NJ_EZPASSNJ'};
 loadVeh();$('veh').onchange=()=>{cur=+$('veh').value;saveVeh();loadVeh();if(routes.length)draw()};
 for(const k of VFIELDS)$(k).onchange=()=>{VEH[cur][k]=+$(k).value;saveVeh();if(routes.length)draw()};
 for(const k in DEF){$(k).value=localStorage['v_'+k]||DEF[k];$(k).onchange=()=>{localStorage['v_'+k]=$(k).value;if(k=='pass'){delete localStorage.tolls;go()}else showTrip()}}
@@ -112,7 +112,7 @@ let segLayer=L.layerGroup().addTo(map);
 const CORRIDOR={S:48.01,N:56.82};
 function tollFor(r,i){const tc=tollCache();if(!tc)return null;let t=tc.by[r.name||''];if(t==null)return null;
  if(t<0){const south=A&&B&&A[0]>B[0];const nearBoston=p=>Math.abs(p[0]-42.37)<0.3&&Math.abs(p[1]+71.06)<0.4,nearCville=p=>Math.abs(p[0]-40.19)<0.2&&Math.abs(p[1]+75.45)<0.3;
-  if((nearBoston(A)&&nearCville(B))||(nearBoston(B)&&nearCville(A)))window._tollEst=true;return south?CORRIDOR.S:CORRIDOR.N;return null}window._tollEst=false;return t}
+  if((nearBoston(A)&&nearCville(B))||(nearBoston(B)&&nearCville(A)))window._tollEst=true;const ny=$('pass').value==='US_NY_EZPASSNY';return south?(ny?42.56:CORRIDOR.S):(ny?51.37:CORRIDOR.N);return null}window._tollEst=false;return t}
 function costOf(r,i){const g=r.m/1609.34/VEH[cur].mpg*VEH[cur].price,t=tollFor(r,i);return{fuel:g,toll:t,total:g+(t||0)}}
 function slowMiles(r){let sm=0,jm=0;if(!r.segs)return null;const c=routeMiles(r.pts);for(const g of r.segs){const d=c[Math.min(g.b,c.length-1)]-c[g.a];g.jam?jm+=d:sm+=d}return{sm,jm}}
 function draw(){lines.forEach(l=>map.removeLayer(l));segLayer.clearLayers();lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
@@ -145,7 +145,7 @@ function showTrip(){showEff();const r=routes[sel];if(!r)return;const mpg=VEH[cur
  const tc=tollCache();let toll=null;if(tc){toll=tollFor(r,sel)}
  $('trip').style.display='block';
  $('trip').innerHTML=`<b>Trip cost</b> · ${total.toFixed(0)} mi<br>Fuel: ${gal.toFixed(1)} gal ${(VEH[cur].fuel||'').toLowerCase()} ≈ <b>$${(gal*price).toFixed(0)}</b> at $${price.toFixed(2)}/gal, ${mpg} mpg<br>
- Tolls (E-ZPass): ${toll!=null?'<b>$'+toll.toFixed(2)+'</b>'+(window._tollEst?' (est. from agency rates, non-NY E-ZPass)':''):$('gkey').value?'checking on next route lookup':'add Google key for tolls'}${toll!=null?` · Total ≈ <b>$${(gal*price+toll).toFixed(0)}</b>`:''}<br>
+ Tolls (E-ZPass): ${toll!=null?'<b>$'+toll.toFixed(2)+'</b>'+(window._tollEst?' (est. from agency 2026 rates, peak NJ Tpk; NJ pass off-peak weekdays saves ~$4.66)':''):$('gkey').value?'checking on next route lookup':'add Google key for tolls'}${toll!=null?` · Total ≈ <b>$${(gal*price+toll).toFixed(0)}</b>`:''}<br>
  Refuel every ${leg.toFixed(0)} mi (at ${Math.round(ref*100)}% tank, ${tank} gal). ${stopPts.length?'Stop'+(stopPts.length>1?'s':'')+' at mile '+stopPts.map(s=>s.mile).join(', ')+' ('+stopPts.map(s=>Math.round(total-s.mile)+' mi before arrival').join(', ')+').':'No stop needed. You arrive with about '+left+'% tank.'}`;
  $('stationsBtn').style.display=stopPts.length&&$('gkey').value?'flex':'none';$('stations').innerHTML=''}
 function showSegs(){const r=routes[sel],el=$('segs');if(!r||!r.segs){el.innerHTML=$('gkey').value?'':'<div class="muted">Add a Google key to see slow and jammed stretches.</div>';return}
