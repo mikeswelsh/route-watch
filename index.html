@@ -20,7 +20,9 @@ details{margin-top:8px}</style></head><body>
 <div id="panel">
 <input id="from" value="67 Tremont St, Charlestown, MA 02129">
 <input id="to" value="32 Addison Lane, Collegeville, PA 19426">
-<div class="row"><button onclick="go()">Map &amp; monitor</button><button class="sec" onclick="swap()">⇅ Swap</button></div>
+<div class="row"><button onclick="go()">Map route</button><button class="sec" onclick="swap()">⇅ Swap</button></div>
+<div class="row" style="margin-top:8px"><button class="sec" id="refreshBtn" onclick="manual()">↻ Refresh traffic</button><button class="sec" id="watchBtn" onclick="toggleWatch()">Start trip watch</button></div>
+<div id="budget" class="muted" style="margin-top:6px"></div>
 <div id="status" class="muted" style="margin:6px 0"></div>
 <div id="routes"></div>
 <div class="chips" id="chips"></div>
@@ -29,13 +31,24 @@ details{margin-top:8px}</style></head><body>
 <a class="btn waze" id="waze" target="_blank">Waze (CarPlay + police)</a></div>
 <div class="row" style="margin-top:8px"><button class="sec" id="drive" onclick="toggleDrive()">Start camera alerts (GPS)</button></div>
 <details><summary class="muted">Settings</summary>
-<input id="key" placeholder="TomTom API key (optional, for live traffic)">
-<div class="muted">Cameras come from OpenStreetMap / DeFlock community data and may be incomplete. Re-checks every 5 min.</div>
+<input id="gkey" placeholder="Google Maps API key (Routes API, live traffic)">
+<input id="key" placeholder="TomTom API key (optional, traffic map overlay)">
+<label class="muted">Monthly budget (Google free tier is 5,000 traffic calls) <input id="cap" type="number" min="50" step="50"></label>
+<div class="muted">Cameras come from OpenStreetMap / DeFlock community data and may be incomplete. Trip watch refreshes every 15 min, or every 10 min while camera alerts are on. It pauses when the screen is off and stops after 8 hours.</div>
 <div id="log" class="muted"></div></details>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const $=id=>document.getElementById(id);$('key').value=localStorage.tt||'';$('key').onchange=()=>{localStorage.tt=$('key').value;go()};
+const $=id=>document.getElementById(id);
+const CAP_DEFAULT=1000,COOLDOWN=60e3,CACHE=120e3,WATCH_MAX=8*3600e3;
+$('gkey').value=localStorage.gk||'';$('gkey').onchange=()=>{localStorage.gk=$('gkey').value.trim();go()};
+$('cap').value=localStorage.cap||CAP_DEFAULT;$('cap').onchange=()=>{localStorage.cap=$('cap').value;showBudget()};
+const month=()=>new Date().toISOString().slice(0,7);
+function used(){const u=JSON.parse(localStorage.usage||'{}');return u.m==month()?u.n:0}
+function spend(){localStorage.usage=JSON.stringify({m:month(),n:used()+1});showBudget()}
+function cap(){return +$('cap').value||CAP_DEFAULT}
+function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`Google traffic calls this month: ${used()} of ${cap()} budget (free tier 5,000)`:'Add a Google key in Settings for live traffic';}
+let lastFetch=0,lastKey='',watchTimer=null,watchStart=0;$('key').value=localStorage.tt||'';$('key').onchange=()=>{localStorage.tt=$('key').value;go()};
 const map=L.map('map',{zoomControl:false}).setView([41.5,-73.5],7);
 L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OSM © CARTO'}).addTo(map);
 let traffic,lines=[],camLayer=L.layerGroup().addTo(map),cams=[],routes=[],sel=0,timer,A,B,watch,me,warned=new Set();
@@ -45,14 +58,21 @@ async function geo(q){const u=s=>'https://nominatim.openstreetmap.org/search?for
  let r=await(await fetch(u(q))).json();if(!r[0])r=await(await fetch(u(q.replace(/^\d+\s*/,'')))).json();
  if(!r[0])throw 'Address not found: '+q;return[+r[0].lat,+r[0].lon]}
 function swap(){const f=$('from').value;$('from').value=$('to').value;$('to').value=f;go()}
-async function getRoutes(){const k=$('key').value.trim();
+function decode(e){let i=0,la=0,lo=0,o=[];while(i<e.length){for(const k of[0,1]){let r=0,sh=0,b;do{b=e.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=r&1?~(r>>1):r>>1;k?lo+=d:la+=d}o.push([la/1e5,lo/1e5])}return o}
+async function getRoutes(){const g=$('gkey').value.trim();
+ if(g){if(used()>=cap())throw 'Monthly Google budget reached. Raise it in Settings or wait until next month.';
+  const r=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':g,'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description'},
+   body:JSON.stringify({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',computeAlternativeRoutes:true})});
+  spend();const j=await r.json();if(!r.ok)throw (j.error&&j.error.message)||'Google error';
+  return j.routes.map(x=>{const sec=parseInt(x.duration),st=parseInt(x.staticDuration||x.duration);return{pts:decode(x.polyline.encodedPolyline),sec,delay:Math.max(0,sec-st),m:x.distanceMeters,name:x.description}})}
+ const k=$('key').value.trim();
  if(k){const j=await(await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${A}:${B}/json?key=${k}&traffic=true&maxAlternatives=3&computeTravelTimeFor=all`)).json();
   return j.routes.map(r=>({pts:r.legs.flatMap(l=>l.points.map(p=>[p.latitude,p.longitude])),sec:r.summary.travelTimeInSeconds,delay:r.summary.trafficDelayInSeconds,m:r.summary.lengthInMeters}))}
  const j=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${A[1]},${A[0]};${B[1]},${B[0]}?alternatives=3&overview=full&geometries=geojson`)).json();
  return j.routes.map(r=>({pts:r.geometry.coordinates.map(c=>[c[1],c[0]]),sec:r.duration,delay:null,m:r.distance}))}
 function fmt(s){const h=Math.floor(s/3600),m=Math.round(s%3600/60);return(h?h+'h ':'')+m+'m'}
 function draw(){lines.forEach(l=>map.removeLayer(l));lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
- $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+ $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'}${r.name?' via '+r.name:''} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
 function pick(i){sel=i;draw();map.fitBounds(lines[i].getBounds(),{padding:[20,20]});loadCams()}
 function simplify(pts,n){const s=Math.max(1,Math.floor(pts.length/n));return pts.filter((_,i)=>i%s==0).concat([pts[pts.length-1]])}
 async function loadCams(){camLayer.clearLayers();cams=[];warned.clear();$('chips').innerHTML='<span>Loading cameras…</span>';
@@ -67,17 +87,25 @@ async function loadCams(){camLayer.clearLayers();cams=[];warned.clear();$('chips
     L.marker([lat,lon],{icon:L.divIcon({html:`<div style="font-size:22px">${types[k][2]}</div>`,className:''})}).bindPopup(types[k][0]+(t.operator?' · '+t.operator:'')+(t.manufacturer?' · '+t.manufacturer:'')).addTo(camLayer)}}catch(e){}}
  const c=k=>cams.filter(x=>x.k==k).length;$('chips').innerHTML=Object.keys(types).map(k=>`<span style="border:1px solid ${types[k][1]}">${types[k][2]} ${c(k)} ${types[k][0]}s</span>`).join('')}
 function links(){$('apple').href='https://maps.apple.com/?daddr='+encodeURIComponent($('to').value)+'&dirflg=d';$('waze').href=`https://waze.com/ul?ll=${B[0]},${B[1]}&navigate=yes`}
-async function refresh(first){try{$('status').textContent='Checking routes…';routes=await getRoutes();if(sel>=routes.length)sel=0;if(first)pick(0);else draw();
- $('status').textContent='Updated '+new Date().toLocaleTimeString()+($('key').value?' · live traffic':' · add TomTom key in Settings for traffic');
+async function refresh(first,force){const key=A+'|'+B;
+ if(!force&&key==lastKey&&Date.now()-lastFetch<CACHE&&routes.length){draw();return}
+ try{$('status').textContent='Checking routes…';routes=await getRoutes();lastFetch=Date.now();lastKey=key;if(sel>=routes.length)sel=0;if(first)pick(0);else draw();
+ $('status').textContent='Updated '+new Date().toLocaleTimeString()+($('gkey').value?' · Google live traffic':$('key').value?' · TomTom traffic':' · no traffic data (add a key in Settings)');
  $('log').innerHTML=`${new Date().toLocaleTimeString()} fastest ${fmt(routes[0].sec)}<br>`+$('log').innerHTML;
  if(traffic)map.removeLayer(traffic);const k=$('key').value.trim();if(k)traffic=L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${k}`,{opacity:.7}).addTo(map)}
  catch(e){$('status').textContent='Error: '+e}}
-async function go(){try{$('status').textContent='Finding addresses…';A=await geo($('from').value);B=await geo($('to').value);links();await refresh(true);clearInterval(timer);timer=setInterval(()=>refresh(false),3e5)}catch(e){$('status').textContent=e}}
+async function go(){try{$('status').textContent='Finding addresses…';A=await geo($('from').value);B=await geo($('to').value);links();await refresh(true,true)}catch(e){$('status').textContent=e}}
+function manual(){const w=COOLDOWN-(Date.now()-lastFetch);if(w>0){$('status').textContent=`Just updated. Try again in ${Math.ceil(w/1e3)}s.`;return}refresh(false,true)}
+function toggleWatch(){if(watchTimer){clearTimeout(watchTimer);watchTimer=null;$('watchBtn').textContent='Start trip watch';$('status').textContent='Trip watch off';return}
+ watchStart=Date.now();$('watchBtn').textContent='Stop trip watch';tick()}
+function tick(){if(Date.now()-watchStart>WATCH_MAX){toggleWatch();$('status').textContent='Trip watch stopped after 8 hours';return}
+ if(!document.hidden)refresh(false,Date.now()-lastFetch>=COOLDOWN);watchTimer=setTimeout(tick,(watch!=null?10:15)*60e3)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchTimer&&Date.now()-lastFetch>10*60e3)refresh(false,true)});
 function dist(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)/2*r),y=(c-a)*r;return Math.hypot(x,y)*6371e3}
 function say(t){$('alert').textContent=t;$('alert').style.display='block';navigator.vibrate?.([300,100,300]);try{speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch(e){}setTimeout(()=>$('alert').style.display='none',6000)}
 function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;$('drive').textContent='Start camera alerts (GPS)';return}
  $('drive').textContent='Stop camera alerts';say('Camera alerts on');
  watch=navigator.geolocation.watchPosition(p=>{const{latitude:a,longitude:o}=p.coords;if(!me)me=L.circleMarker([a,o],{radius:9,color:'#fff',fillColor:'#3b82f6',fillOpacity:1}).addTo(map);me.setLatLng([a,o]);map.panTo([a,o]);
   for(const c of cams){const d=dist(a,o,c.lat,c.lon);if(d<500&&!warned.has(c.id)){warned.add(c.id);say(types[c.k][0]+' ahead, '+Math.round(d*3.28/50)*50+' feet')}}},null,{enableHighAccuracy:true})}
-go();
+showBudget();go();
 </script></body></html>
