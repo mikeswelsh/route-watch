@@ -72,6 +72,8 @@ table td{padding:3px 0;border-bottom:1px solid var(--sep)}
 <details><summary class="muted">Settings</summary>
 <input id="gkey" placeholder="Google Maps API key (Routes API, live traffic)">
 <input id="key" placeholder="TomTom API key (optional, traffic map overlay)">
+<input id="eia" placeholder="EIA API key (free) for weekly fuel prices by grade">
+<label class="muted" style="display:flex;align-items:center;gap:8px;margin:4px 0"><input id="autoPrice" type="checkbox" style="width:auto;margin:0"> Auto-update fuel $/gal from EIA weekly prices for this vehicle's grade</label><div id="eiaInfo" class="muted"></div>
 <div class="muted" style="margin-top:8px"><b>Vehicle</b></div>
 <div class="row"><select id="veh" style="flex:2;padding:12px;border-radius:10px;background:#0b0f14;color:#fff;border:1px solid #2a3440;font-size:16px"></select><button class="sec" style="flex:1;min-height:44px" onclick="addVeh()">+ Add</button><button class="sec" style="flex:1;min-height:44px" onclick="delVeh()">Delete</button></div>
 <div class="row"><label class="muted" style="flex:1">Your cruise mph<input id="cruise" type="number" step="1"></label><label class="muted" style="flex:1">Curb weight lb<input id="mass" type="number" step="10"></label></div>
@@ -157,7 +159,7 @@ function draw(){lines.forEach(l=>map.removeLayer(l));segLayer.clearLayers();detL
   h+=`Fuel ≈ $${c.fuel.toFixed(0)}${c.toll!=null?' · tolls $'+c.toll.toFixed(2):''}`+(sl?` · slow ${sl.sm.toFixed(1)} mi, jammed ${sl.jm.toFixed(1)} mi`:'')+'</div>';
   if(i){const dt=Math.round((r.sec-base.sec)/60),dm=(r.m-base.m)/1609.34,dc=c.total-bc.total;h+=`<div style="font-size:14px;margin-top:4px">vs fastest: <b class="${dt>0?'bad':''}">${dt>=0?'+':''}${dt} min</b> · ${dm>=0?'+':''}${dm.toFixed(0)} mi · ${dc>=0?'+':'−'}$${Math.abs(dc).toFixed(0)}${c.toll==null||bc.toll==null?' (fuel only)':''}</div>`}
   el.insertAdjacentHTML('beforeend',h)});
- showTrip();showSegs();}
+ showTrip();showSegs();autoFuel();}
 function routeMiles(pts){let c=[0];for(let i=1;i<pts.length;i++)c.push(c[i-1]+dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1])/1609.34);return c}
 let stopLayer=L.layerGroup().addTo(map),stopPts=[];
 function force(vmph,v){const ms=vmph*0.44704,aero=0.5*1.2*v.cd*v.area*ms*ms,roll=0.009*v.mass*0.4536*9.81,acc=1500/ms;return aero+roll+acc}
@@ -245,6 +247,23 @@ function locateMe(){if(!navigator.geolocation)return;navigator.geolocation.getCu
   if(Math.abs(dy)<6){set((cur()+1)%3)}else{const y=base+dy,o=offs();let k=o.map((v,i)=>[Math.abs(v-y),i]).sort((a,b)=>a[0]-b[0])[0][1];if(fast)k=Math.max(0,Math.min(2,cur()+(dy<0?1:-1)));set(k)}y0=null});
  $('body').addEventListener('click',e=>{if(cur()==0&&!e.target.closest('a,button,input,select,summary'))set(1)});
  addEventListener('resize',setPeek);setTimeout(setPeek,300)})();
+
+// ---- Fuel prices by grade ----
+function wantGrades(){const f=(VEH[cur].fuel||'').toLowerCase();return f.startsWith('d')?['DIESEL','DIESEL_PLUS']:f.startsWith('r')?['REGULAR_UNLEADED']:f.startsWith('m')?['MIDGRADE']:['PREMIUM','SP93','SP92','SP91','SP95']}
+function gradePrice(fo){if(!fo||!fo.fuelPrices)return null;for(const g of wantGrades()){const x=fo.fuelPrices.find(p=>p.type==g);if(x&&x.price){const pr=(+x.price.units||0)+(x.price.nanos||0)/1e9,h=(Date.now()-new Date(x.updateTime))/36e5;
+  return{label:g=='PREMIUM'?'Premium':g.replace('_',' ').toLowerCase(),price:pr,age:h<1?'just updated':h<48?Math.round(h)+' h ago':Math.round(h/24)+' days ago'}}}return null}
+const EIA_SERIES={P:['EMM_EPMP_PTE_R1X_DPG','EMM_EPMP_PTE_R1Y_DPG'],R:['EMM_EPMR_PTE_R1X_DPG','EMM_EPMR_PTE_R1Y_DPG'],M:['EMM_EPMM_PTE_R1X_DPG','EMM_EPMM_PTE_R1Y_DPG'],D:['EMD_EPD2D_PTE_R1X_DPG','EMD_EPD2D_PTE_R1Y_DPG']};
+function grade(){const f=(VEH[cur].fuel||'P').toUpperCase()[0];return EIA_SERIES[f]?f:'P'}
+async function eiaPrices(){const k=$('eia').value.trim();if(!k)return null;const g=grade(),ck='eia|'+g,c=JSON.parse(localStorage[ck]||'null');if(c&&Date.now()-c.at<12*36e5)return c;
+ const ss=EIA_SERIES[g],u='https://api.eia.gov/v2/petroleum/pri/gnd/data/?api_key='+encodeURIComponent(k)+'&frequency=weekly&data[0]=value&'+ss.map(x=>'facets[series][]='+x).join('&')+'&sort[0][column]=period&sort[0][direction]=desc&length=6';
+ const j=await(await fetch(u)).json();const rows=(j.response&&j.response.data)||[];const ne=rows.find(r=>r.series==ss[0]),ma=rows.find(r=>r.series==ss[1]);if(!ne||!ma)throw (j.error||'EIA: no data');
+ const o={at:Date.now(),ne:+ne.value,ma:+ma.value,week:ne.period};localStorage[ck]=JSON.stringify(o);return o}
+function routePrice(e,r){if(!r)return(e.ne+e.ma)/2;let n=0,t=0;const c=routeMiles(r.pts);for(let i=1;i<r.pts.length;i++){const d=c[i]-c[i-1],p=r.pts[i];t+=d;if(p[1]>-73.72&&p[0]>40.95)n+=d}return(n*e.ne+(t-n)*e.ma)/(t||1)}
+async function autoFuel(){try{const e=await eiaPrices();if(!e){$('eiaInfo').textContent='';return}const r=routes[sel],pr=routePrice(e,r);
+ $('eiaInfo').textContent=`EIA ${({P:'premium',R:'regular',M:'midgrade',D:'diesel'})[grade()]} week of ${e.week}: New England $${e.ne.toFixed(3)}, Central Atlantic (NY/NJ/PA) $${e.ma.toFixed(3)} · this route ≈ $${pr.toFixed(2)}/gal`;
+ if($('autoPrice').checked&&Math.abs(VEH[cur].price-pr)>0.005){VEH[cur].price=+pr.toFixed(2);$('price').value=VEH[cur].price;saveVeh();if(routes.length)draw()}}catch(x){$('eiaInfo').textContent='EIA prices unavailable: '+x}}
+$('eia').value=localStorage.eia||'';$('eia').onchange=()=>{localStorage.eia=$('eia').value.trim();autoFuel()};
+$('autoPrice').checked=localStorage.autoPrice!=='0';$('autoPrice').onchange=()=>{localStorage.autoPrice=$('autoPrice').checked?'1':'0';autoFuel()};
 async function noTolls(){const k='nt|'+A+'|'+B,c=JSON.parse(localStorage[k]||'null');let r=c&&Date.now()-c.at<6*3600e3?c.r:null;
  if(!r){if(used()>=cap()){$('nt').textContent='Monthly budget reached.';return}$('nt').textContent='Checking no-toll route…';
   const q=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.description'},
@@ -255,12 +274,12 @@ async function noTolls(){const k='nt|'+A+'|'+B,c=JSON.parse(localStorage[k]||'nu
 async function findStations(){if(!stopPts.length)return;if(used('places')>=100){$('stations').textContent='Station search budget used for this month.';return}
  const s=stopPts[0],key='st|'+A+'|'+B+'|'+s.mile,c=JSON.parse(localStorage[key]||'null');let list=c&&Date.now()-c.at<7*864e5?c.list:null;
  if(!list){$('stations').textContent='Searching…';const brands=$('brands').value.split(',').map(x=>x.trim()).filter(Boolean);
-  const r=await fetch('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'places.displayName,places.formattedAddress,places.location,places.googleMapsUri'},
+  const r=await fetch('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.fuelOptions'},
    body:JSON.stringify({textQuery:brands.join(' or ')+' gas station',includedType:'gas_station',maxResultCount:10,locationBias:{circle:{center:{latitude:s.pt[0],longitude:s.pt[1]},radius:15000}}})});
   spend('places');const j=await r.json();if(!r.ok){$('stations').textContent=(j.error&&j.error.message)||'Search failed';return}
-  const want=brands.map(b=>b.toLowerCase());list=(j.places||[]).filter(p=>want.some(b=>(p.displayName?.text||'').toLowerCase().includes(b))).map(p=>({n:p.displayName.text,a:p.formattedAddress,u:p.googleMapsUri,lat:p.location.latitude,lon:p.location.longitude}));
+  const want=brands.map(b=>b.toLowerCase());list=(j.places||[]).filter(p=>want.some(b=>(p.displayName?.text||'').toLowerCase().includes(b))).map(p=>({n:p.displayName.text,a:p.formattedAddress,u:p.googleMapsUri,lat:p.location.latitude,lon:p.location.longitude,fp:gradePrice(p.fuelOptions)}));
   localStorage[key]=JSON.stringify({at:Date.now(),list})}
- $('stations').innerHTML=list.length?list.slice(0,5).map(p=>`<div class="card" style="border-color:#10b981"><b>${p.n}</b><div class="muted">${p.a}</div><div class="row" style="margin-top:6px"><a class="btn apple" target="_blank" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=d">Apple Maps</a><a class="btn waze" target="_blank" href="https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes">Waze</a></div></div>`).join(''):'<div class="muted">No matching brands near that stop. Edit brands in Settings.</div>'}
+ $('stations').innerHTML=list.length?list.slice(0,5).map(p=>`<div class="card"><b>${p.n}</b>${p.fp?` <span class="tag">${p.fp.label} $${p.fp.price.toFixed(2)}</span><span class="muted"> ${p.fp.age}</span>`:''}<div class="muted">${p.a}</div><div class="row" style="margin-top:6px"><a class="btn apple" target="_blank" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=d">Apple Maps</a><a class="btn waze" target="_blank" href="https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes">Waze</a></div></div>`).join(''):'<div class="muted">No matching brands near that stop. Edit brands in Settings.</div>'}
 function pick(i){sel=i;draw();fitRoute();loadCams()}
 function simplify(pts,n){const s=Math.max(1,Math.floor(pts.length/n));return pts.filter((_,i)=>i%s==0).concat([pts[pts.length-1]])}
 const OVP=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
