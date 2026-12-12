@@ -6,8 +6,8 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0f14;color:#e8eef5;font:16px -apple-system,system-ui,sans-serif}
-#map{position:fixed;inset:0}
-#panel{position:fixed;left:0;right:0;bottom:0;max-height:62vh;overflow:auto;background:#121820ee;border-radius:18px 18px 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));z-index:1000}
+#map{position:fixed;inset:0}.dark{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+#panel{position:fixed;left:0;right:0;bottom:0;max-height:48vh;overflow:auto;background:#121820ee;border-radius:18px 18px 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));z-index:1000}
 input{width:100%;padding:12px;margin:4px 0;border-radius:10px;border:1px solid #2a3440;background:#0b0f14;color:#fff;font-size:16px}
 .row{display:flex;gap:8px;flex-wrap:wrap}button,a.btn{flex:1;min-height:52px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-size:17px;font-weight:600;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:0 10px}
 .sec{background:#1f2937}.waze{background:#33ccff;color:#000}.apple{background:#fff;color:#000}
@@ -25,9 +25,12 @@ details{margin-top:8px}</style></head><body>
 <div id="budget" class="muted" style="margin-top:6px"></div>
 <div id="status" class="muted" style="margin:6px 0"></div>
 <div id="routes"></div>
+<div id="eff" class="card" style="border-color:#a855f7;display:none"></div>
 <div id="trip" class="card" style="border-color:#10b981;display:none"></div>
 <div class="row" style="margin-top:6px"><button class="sec" id="stationsBtn" onclick="findStations()" style="display:none">⛽ Find stations near planned stop</button></div>
 <div id="stations"></div>
+<div id="segs" style="margin-top:6px"></div>
+<div class="row" style="margin-top:6px"><button class="sec" onclick="noTolls()">Compare a no-toll route</button></div><div id="nt" class="muted" style="margin:4px 0"></div>
 <div class="chips" id="chips"></div>
 <div class="row" style="margin-top:8px">
 <a class="btn apple" id="apple" target="_blank">Apple Maps (CarPlay)</a>
@@ -36,37 +39,54 @@ details{margin-top:8px}</style></head><body>
 <details><summary class="muted">Settings</summary>
 <input id="gkey" placeholder="Google Maps API key (Routes API, live traffic)">
 <input id="key" placeholder="TomTom API key (optional, traffic map overlay)">
-<div class="muted" style="margin-top:6px">Vehicle: 2021 S580</div>
+<div class="muted" style="margin-top:8px"><b>Vehicle</b></div>
+<div class="row"><select id="veh" style="flex:2;padding:12px;border-radius:10px;background:#0b0f14;color:#fff;border:1px solid #2a3440;font-size:16px"></select><button class="sec" style="flex:1;min-height:44px" onclick="addVeh()">+ Add</button><button class="sec" style="flex:1;min-height:44px" onclick="delVeh()">Delete</button></div>
+<div class="row"><label class="muted" style="flex:1">Your cruise mph<input id="cruise" type="number" step="1"></label><label class="muted" style="flex:1">Curb weight lb<input id="mass" type="number" step="10"></label></div>
+<div class="row"><label class="muted" style="flex:1">Drag coeff (Cd)<input id="cd" type="number" step="0.01"></label><label class="muted" style="flex:1">Frontal area m²<input id="area" type="number" step="0.05"></label></div>
 <div class="row"><label class="muted" style="flex:1">MPG<input id="mpg" type="number" step="0.5"></label><label class="muted" style="flex:1">Tank (gal)<input id="tank" type="number" step="0.1"></label></div>
-<div class="row"><label class="muted" style="flex:1">Refuel at (tank left)<input id="refuel" type="number" step="0.05" min="0.1" max="0.9"></label><label class="muted" style="flex:1">Premium $/gal<input id="price" type="number" step="0.01"></label></div>
+<div class="row"><label class="muted" style="flex:1">Refuel at (tank left)<input id="refuel" type="number" step="0.05" min="0.1" max="0.9"></label><label class="muted" style="flex:1">Fuel $/gal<input id="price" type="number" step="0.01"></label></div>
 <label class="muted">Station brands<input id="brands"></label>
 <label class="muted">E-ZPass issued by<select id="pass" style="width:100%;padding:12px;margin:4px 0;border-radius:10px;background:#0b0f14;color:#fff;border:1px solid #2a3440;font-size:16px">
 <option value="US_NY_EZPASSNY">New York</option><option value="US_NJ_EZPASSNJ">New Jersey</option><option value="US_PA_EZPASSPA">Pennsylvania</option><option value="US_MA_EZPASSMA">Massachusetts</option><option value="US_NH_EZPASSNH">New Hampshire</option><option value="US_ME_EZPASSME">Maine</option><option value="US_DE_EZPASSDE">Delaware</option><option value="US_MD_EZPASSMD">Maryland</option><option value="US_VA_EZPASSVA">Virginia</option><option value="US_CT_EZPASSCT">Connecticut</option><option value="US_RI_EZPASSRI">Rhode Island</option></select></label>
-<label class="muted">Monthly budget (Google free tier is 5,000 traffic calls) <input id="cap" type="number" min="50" step="50"></label>
+<label class="muted">Monthly route-check budget (Google free tier is 1,000 with traffic segments and tolls) <input id="cap" type="number" min="50" step="50"></label>
 <div class="muted">Cameras come from OpenStreetMap / DeFlock community data and may be incomplete. Trip watch refreshes every 15 min, or every 10 min while camera alerts are on. It pauses when the screen is off and stops after 8 hours.</div>
 <div id="log" class="muted"></div></details>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const CAP_DEFAULT=1000,COOLDOWN=60e3,CACHE=120e3,WATCH_MAX=8*3600e3;
+const CAP_DEFAULT=600,COOLDOWN=60e3,CACHE=120e3,WATCH_MAX=8*3600e3;
 $('gkey').value=localStorage.gk||'';$('gkey').onchange=()=>{localStorage.gk=$('gkey').value.trim();go()};
 $('cap').value=localStorage.cap||CAP_DEFAULT;$('cap').onchange=()=>{localStorage.cap=$('cap').value;showBudget()};
-const DEF={mpg:26,tank:22.1,refuel:0.5,price:4.65,brands:'Shell, Mobil, Exxon, Chevron, Costco',pass:'US_NY_EZPASSNY'};
+const VFIELDS=['mpg','tank','price','cruise','mass','cd','area'];
+const S580={name:'2021 Mercedes-Benz S580 4MATIC',mpg:26,tank:22.1,price:4.65,cruise:72,mass:4775,cd:0.22,area:2.5,fuel:'Premium',
+ specs:[['Engine','4.0L M176 biturbo V8 + 48V EQ Boost starter-generator'],['Output','496 hp @ 5,500 rpm · 516 lb-ft @ 2,000–4,000 rpm · EQ Boost adds up to 20 hp / 184 lb-ft'],['Transmission','9G-TRONIC 9-speed · 9th gear 0.60 · final drive 2.82'],['Engine speed in 9th','~1,420 rpm at 70 mph (255/45R19 tires)'],['Weight / drag','4,775 lb curb · Cd 0.22'],['Tank / fuel','22.1 gal · premium'],['EPA','17 city / 25 hwy / 20 combined'],['Car and Driver 75-mph test','32 mpg'],['Drive modes','Eco, Comfort, Sport, Sport+, Individual']]};
+let VEH=JSON.parse(localStorage.vehicles||'null')||[S580];let cur=+localStorage.curVeh||0;if(!VEH[cur])cur=0;
+function saveVeh(){localStorage.vehicles=JSON.stringify(VEH);localStorage.curVeh=cur}
+function loadVeh(){$('veh').innerHTML=VEH.map((v,i)=>`<option value="${i}" ${i==cur?'selected':''}>${v.name}</option>`).join('');for(const k of VFIELDS)$(k).value=VEH[cur][k]??'';}
+function addVeh(){const name=prompt('Vehicle name (year make model)');if(!name)return;const mpg=+prompt('Your average highway mpg','25')||25,tank=+prompt('Tank size (gallons)','15')||15;
+ const fuel=prompt('Fuel: Regular, Premium, or Diesel','Regular')||'Regular';VEH.push({name,mpg,tank,price:fuel.toLowerCase().startsWith('p')?4.65:fuel.toLowerCase().startsWith('d')?5.6:3.5,cruise:70,mass:4000,cd:0.30,area:2.4,fuel,specs:[]});cur=VEH.length-1;saveVeh();loadVeh();showTrip();draw()}
+function delVeh(){if(VEH.length<2){alert('Keep at least one vehicle.');return}if(!confirm('Delete '+VEH[cur].name+'?'))return;VEH.splice(cur,1);cur=0;saveVeh();loadVeh();if(routes.length)draw()}
+const DEF={refuel:0.5,brands:'Shell, Mobil, Exxon, Chevron, Costco',pass:'US_NY_EZPASSNY'};
+loadVeh();$('veh').onchange=()=>{cur=+$('veh').value;saveVeh();loadVeh();if(routes.length)draw()};
+for(const k of VFIELDS)$(k).onchange=()=>{VEH[cur][k]=+$(k).value;saveVeh();if(routes.length)draw()};
 for(const k in DEF){$(k).value=localStorage['v_'+k]||DEF[k];$(k).onchange=()=>{localStorage['v_'+k]=$(k).value;if(k=='pass'){delete localStorage.tolls;go()}else showTrip()}}
 const month=()=>new Date().toISOString().slice(0,7);
 function usage(){const u=JSON.parse(localStorage.usage2||'{}');return u.m==month()?u:{m:month(),pro:0,ent:0,places:0}}
-function used(t='pro'){return usage()[t]||0}
-function spend(t='pro'){const u=usage();u[t]=(u[t]||0)+1;localStorage.usage2=JSON.stringify(u);showBudget()}
+function used(t='ent'){return usage()[t]||0}
+function spend(t='ent'){const u=usage();u[t]=(u[t]||0)+1;localStorage.usage2=JSON.stringify(u);showBudget()}
 function cap(){return +$('cap').value||CAP_DEFAULT}
-function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`This month: traffic ${used()}/${cap()} · tolls ${used('ent')}/100 · station searches ${used('places')}/100`:'Add a Google key in Settings for live traffic';}
+function showBudget(){const g=$('gkey').value.trim();$('budget').textContent=g?`Google this month: ${used()}/${cap()} route checks (free 1,000) · ${used('places')}/100 station searches`:'Add a Google key in Settings for live traffic';}
 let lastFetch=0,lastKey='',watchTimer=null,watchStart=0;$('key').value=localStorage.tt||'';$('key').onchange=()=>{localStorage.tt=$('key').value;go()};
 const map=L.map('map',{zoomControl:false}).setView([41.5,-73.5],7);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OSM © CARTO'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap',className:'dark'}).addTo(map);
 let traffic,lines=[],camLayer=L.layerGroup().addTo(map),cams=[],routes=[],sel=0,timer,A,B,watch,me,warned=new Set();
 const colors=['#3b82f6','#a855f7','#f59e0b','#10b981'];
 const types={speed:['Speed camera','#ef4444','📷'],red:['Red-light camera','#f97316','🚦'],flock:['Flock / ALPR camera','#eab308','👁']};
-async function geo(q){const u=s=>'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q='+encodeURIComponent(s);
+const KNOWN={'67 tremont st, charlestown, ma 02129':[42.3755355,-71.0570282],'32 addison lane, collegeville, pa 19426':[40.1902385,-75.450733]};
+async function geo(q){const kq=q.trim().toLowerCase();if(KNOWN[kq])return KNOWN[kq];
+ const gk=$('gkey').value.trim();if(gk){try{const j=await(await fetch('https://maps.googleapis.com/maps/api/geocode/json?address='+encodeURIComponent(q)+'&key='+gk)).json();if(j.results&&j.results[0]){const l=j.results[0].geometry.location;return[l.lat,l.lng]}}catch(e){}}
+const u=s=>'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q='+encodeURIComponent(s);
  let r=await(await fetch(u(q))).json();if(!r[0])r=await(await fetch(u(q.replace(/^\d+\s*/,'')))).json();
  if(!r[0])throw 'Address not found: '+q;return[+r[0].lat,+r[0].lon]}
 function swap(){const f=$('from').value;$('from').value=$('to').value;$('to').value=f;go()}
@@ -75,33 +95,65 @@ function tollCache(){const t=JSON.parse(localStorage.tolls||'{}');return t[A+'|'
 function money(m){return m?(+m.units||0)+(m.nanos||0)/1e9:0}
 async function getRoutes(){const g=$('gkey').value.trim();
  if(g){if(used()>=cap())throw 'Monthly Google budget reached. Raise it in Settings or wait until next month.';
-  const wantTolls=!tollCache()&&used('ent')<100;
-  const r=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':g,'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description'+(wantTolls?',routes.travelAdvisory.tollInfo':'')},
-   body:JSON.stringify(Object.assign({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',computeAlternativeRoutes:true},wantTolls?{extraComputations:['TOLLS'],routeModifiers:{tollPasses:[$('pass').value]}}:{}))});
-  spend(wantTolls?'ent':'pro');const j=await r.json();if(!r.ok)throw (j.error&&j.error.message)||'Google error';
+  const wantTolls=!tollCache();
+  const r=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':g,'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description,routes.travelAdvisory.speedReadingIntervals'+(wantTolls?',routes.travelAdvisory.tollInfo':'')},
+   body:JSON.stringify(Object.assign({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',computeAlternativeRoutes:true},{extraComputations:wantTolls?['TRAFFIC_ON_POLYLINE','TOLLS']:['TRAFFIC_ON_POLYLINE']},wantTolls?{routeModifiers:{tollPasses:[$('pass').value]}}:{}))});
+  spend();const j=await r.json();if(!r.ok)throw (j.error&&j.error.message)||'Google error';
   if(wantTolls){const t=JSON.parse(localStorage.tolls||'{}');t[A+'|'+B]={at:Date.now(),by:Object.fromEntries(j.routes.map(x=>[x.description||'',x.travelAdvisory&&x.travelAdvisory.tollInfo?(x.travelAdvisory.tollInfo.estimatedPrice||[]).reduce((a,m)=>a+money(m),0):0]))};localStorage.tolls=JSON.stringify(t)}
-  return j.routes.map(x=>{const sec=parseInt(x.duration),st=parseInt(x.staticDuration||x.duration);return{pts:decode(x.polyline.encodedPolyline),sec,delay:Math.max(0,sec-st),m:x.distanceMeters,name:x.description}})}
+  return j.routes.map(x=>{const sec=parseInt(x.duration),st=parseInt(x.staticDuration||x.duration);return{pts:decode(x.polyline.encodedPolyline),sec,delay:Math.max(0,sec-st),m:x.distanceMeters,name:x.description,segs:((x.travelAdvisory||{}).speedReadingIntervals||[]).filter(v=>v.speed&&v.speed!='NORMAL').map(v=>({a:v.startPolylinePointIndex||0,b:v.endPolylinePointIndex||0,jam:v.speed=='TRAFFIC_JAM'}))}})}
  const k=$('key').value.trim();
  if(k){const j=await(await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${A}:${B}/json?key=${k}&traffic=true&maxAlternatives=3&computeTravelTimeFor=all`)).json();
   return j.routes.map(r=>({pts:r.legs.flatMap(l=>l.points.map(p=>[p.latitude,p.longitude])),sec:r.summary.travelTimeInSeconds,delay:r.summary.trafficDelayInSeconds,m:r.summary.lengthInMeters}))}
  const j=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${A[1]},${A[0]};${B[1]},${B[0]}?alternatives=3&overview=full&geometries=geojson`)).json();
  return j.routes.map(r=>({pts:r.geometry.coordinates.map(c=>[c[1],c[0]]),sec:r.duration,delay:null,m:r.distance}))}
 function fmt(s){const h=Math.floor(s/3600),m=Math.round(s%3600/60);return(h?h+'h ':'')+m+'m'}
-function draw(){lines.forEach(l=>map.removeLayer(l));lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();showTrip();
- $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'}${r.name?' via '+r.name:''} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+let segLayer=L.layerGroup().addTo(map);
+function tollFor(r,i){const tc=tollCache();if(!tc)return null;return tc.by[r.name||'']??null}
+function costOf(r,i){const g=r.m/1609.34/VEH[cur].mpg*VEH[cur].price,t=tollFor(r,i);return{fuel:g,toll:t,total:g+(t||0)}}
+function slowMiles(r){let sm=0,jm=0;if(!r.segs)return null;const c=routeMiles(r.pts);for(const g of r.segs){const d=c[Math.min(g.b,c.length-1)]-c[g.a];g.jam?jm+=d:sm+=d}return{sm,jm}}
+function draw(){lines.forEach(l=>map.removeLayer(l));segLayer.clearLayers();lines=routes.map((r,i)=>L.polyline(r.pts,{color:colors[i],weight:i==sel?7:4,opacity:i==sel?1:.5}).addTo(map).on('click',()=>pick(i)));lines[sel].bringToFront();
+
+ $('routes').innerHTML=routes.map((r,i)=>`<div class="card ${i==sel?'sel':''}" style="border-color:${colors[i]}" onclick="pick(${i})"><span class="big">${fmt(r.sec)}</span> · ${(r.m/1609).toFixed(0)} mi ${r.delay!=null?`<span class="${r.delay>600?'bad':''}">· +${Math.round(r.delay/60)} min traffic</span>`:''}<div class="muted">${i?'Alternate '+i:'Fastest'}${r.name?' via '+r.name:''} · ETA ${new Date(Date.now()+r.sec*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')
+ const rs=routes[sel];if(rs.segs)for(const g of rs.segs)L.polyline(rs.pts.slice(g.a,g.b+1),{color:g.jam?'#dc2626':'#f97316',weight:9,opacity:.95}).addTo(segLayer);
+ const base=routes[0],bc=costOf(base,0);
+ document.querySelectorAll('#routes .card').forEach((el,i)=>{const r=routes[i],c=costOf(r,i),sl=slowMiles(r);let h='<div class="muted">';
+  h+=`Fuel ≈ $${c.fuel.toFixed(0)}${c.toll!=null?' · tolls $'+c.toll.toFixed(2):''}`+(sl?` · slow ${sl.sm.toFixed(1)} mi, jammed ${sl.jm.toFixed(1)} mi`:'')+'</div>';
+  if(i){const dt=Math.round((r.sec-base.sec)/60),dm=(r.m-base.m)/1609.34,dc=c.total-bc.total;h+=`<div style="font-size:14px;margin-top:4px">vs fastest: <b class="${dt>0?'bad':''}">${dt>=0?'+':''}${dt} min</b> · ${dm>=0?'+':''}${dm.toFixed(0)} mi · ${dc>=0?'+':'−'}$${Math.abs(dc).toFixed(0)}${c.toll==null||bc.toll==null?' (fuel only)':''}</div>`}
+  el.insertAdjacentHTML('beforeend',h)});
+ showTrip();showSegs();}
 function routeMiles(pts){let c=[0];for(let i=1;i<pts.length;i++)c.push(c[i-1]+dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1])/1609.34);return c}
 let stopLayer=L.layerGroup().addTo(map),stopPts=[];
-function showTrip(){const r=routes[sel];if(!r)return;const mpg=+$('mpg').value,tank=+$('tank').value,ref=+$('refuel').value,price=+$('price').value;
+function force(vmph,v){const ms=vmph*0.44704,aero=0.5*1.2*v.cd*v.area*ms*ms,roll=0.009*v.mass*0.4536*9.81,acc=1500/ms;return aero+roll+acc}
+function mpgAt(vmph,v){return v.mpg*force(v.cruise,v)/force(vmph,v)}
+function showEff(){const v=VEH[cur],r=routes[sel];if(!r)return;const mi=r.m/1609.34,hw=mi*0.85,base=mpgAt(v.cruise,v);
+ const rows=[62,65,68,70,72,75,78,80].map(sp=>{const m=mpgAt(sp,v),g=(mi-hw)/v.mpg+hw/m,t=hw/sp*60;return{sp,m,g,t}});const ref=rows.find(x=>x.sp==v.cruise)||{g:mi/v.mpg,t:hw/v.cruise*60};
+ $('eff').style.display='block';
+ $('eff').innerHTML=`<b>${v.name}</b> · speed vs fuel on this trip<div class="muted">Calibrated to your ${v.mpg} mpg at ${v.cruise} mph. Estimates assume about 85% of the miles are at cruise speed.</div>
+ <table style="width:100%;font-size:14px;margin-top:6px;border-collapse:collapse">${'<tr class="muted"><td>Cruise</td><td>MPG</td><td>Fuel $</td><td>Time</td></tr>'+rows.map(x=>`<tr style="${x.sp==v.cruise?'font-weight:700':''}"><td>${x.sp} mph</td><td>${x.m.toFixed(1)}</td><td>${((x.g-ref.g)*v.price)>=0?'+':'−'}$${Math.abs((x.g-ref.g)*v.price).toFixed(0)}</td><td>${(x.t-ref.t)>=0?'+':'−'}${Math.abs(Math.round(x.t-ref.t))} min</td></tr>`).join('')}</table>
+ <details style="margin-top:6px"><summary class="muted">Efficiency settings and specs</summary><div style="font-size:14px">
+ ${v.specs&&v.specs.length?v.specs.map(s=>`<div><span class="muted">${s[0]}:</span> ${s[1]}</div>`).join(''):''}
+ ${v.name.includes('S580')?`<div style="margin-top:6px"><b>Best for mpg</b><br>• Use Eco mode: it lets the car glide with the engine off at highway speed (Mercedes calls this sailing).<br>• Use Distronic adaptive cruise on the highway, and coast early into slowdowns so the starter-generator can recover energy.<br>• Keep cruise in the 65–72 mph range. Drag rises with the square of speed, so the last few mph cost the most.<br>• Set tire pressure to the door-jamb placard for your load, and don't drive with the body raised.<br>• Skip Sport and Sport+ on the highway, since they hold lower gears and higher rpm.</div>`:'<div class="muted">Add specs for this vehicle to get tailored tips.</div>'}</div></details>`}
+function showTrip(){showEff();const r=routes[sel];if(!r)return;const mpg=VEH[cur].mpg,tank=VEH[cur].tank,ref=+$('refuel').value,price=VEH[cur].price;
  const cum=routeMiles(r.pts),total=cum[cum.length-1],leg=(1-ref)*tank*mpg,gal=total/mpg;
  stopLayer.clearLayers();stopPts=[];for(let m=leg;m<total;m+=leg){const i=cum.findIndex(c=>c>=m);stopPts.push({mile:Math.round(m),pt:r.pts[i]});
   L.marker(r.pts[i],{icon:L.divIcon({html:'<div style="font-size:24px">⛽</div>',className:''})}).bindPopup('Planned fuel stop · mile '+Math.round(m)).addTo(stopLayer)}
  const left=stopPts.length?null:Math.round((1-gal/tank)*100);
  const tc=tollCache();let toll=null;if(tc){toll=tc.by[r.name||'']??Object.values(tc.by)[sel]??null}
  $('trip').style.display='block';
- $('trip').innerHTML=`<b>Trip cost</b> · ${total.toFixed(0)} mi<br>Fuel: ${gal.toFixed(1)} gal premium ≈ <b>$${(gal*price).toFixed(0)}</b> at $${price.toFixed(2)}/gal, ${mpg} mpg<br>
+ $('trip').innerHTML=`<b>Trip cost</b> · ${total.toFixed(0)} mi<br>Fuel: ${gal.toFixed(1)} gal ${(VEH[cur].fuel||'').toLowerCase()} ≈ <b>$${(gal*price).toFixed(0)}</b> at $${price.toFixed(2)}/gal, ${mpg} mpg<br>
  Tolls (E-ZPass): ${toll!=null?'<b>$'+toll.toFixed(2)+'</b>':$('gkey').value?'checking on next route lookup':'add Google key for tolls'}${toll!=null?` · Total ≈ <b>$${(gal*price+toll).toFixed(0)}</b>`:''}<br>
  Refuel every ${leg.toFixed(0)} mi (at ${Math.round(ref*100)}% tank, ${tank} gal). ${stopPts.length?'Stop'+(stopPts.length>1?'s':'')+' at mile '+stopPts.map(s=>s.mile).join(', ')+' ('+stopPts.map(s=>Math.round(total-s.mile)+' mi before arrival').join(', ')+').':'No stop needed. You arrive with about '+left+'% tank.'}`;
  $('stationsBtn').style.display=stopPts.length&&$('gkey').value?'flex':'none';$('stations').innerHTML=''}
+function showSegs(){const r=routes[sel],el=$('segs');if(!r||!r.segs){el.innerHTML=$('gkey').value?'':'<div class="muted">Add a Google key to see slow and jammed stretches.</div>';return}
+ const c=routeMiles(r.pts),total=c[c.length-1];const list=r.segs.map(g=>({...g,from:c[g.a],len:c[Math.min(g.b,c.length-1)]-c[g.a]})).filter(g=>g.len>=0.3).sort((x,y)=>(y.jam-x.jam)||(y.len-x.len)).slice(0,6);
+ el.innerHTML=list.length?'<b>Trouble spots</b>'+list.map(g=>`<div class="card" style="border-color:${g.jam?'#dc2626':'#f97316'}" onclick="map.fitBounds(L.latLngBounds(routes[sel].pts.slice(${g.a},${g.b+1})),{padding:[40,40]})">${g.jam?'Jammed':'Slow'} · ${g.len.toFixed(1)} mi starting at mile ${g.from.toFixed(0)} <span class="muted">(${(total-g.from).toFixed(0)} mi before arrival) · tap to view</span></div>`).join(''):'<div class="muted">No slow stretches on this route right now.</div>'}
+async function noTolls(){const k='nt|'+A+'|'+B,c=JSON.parse(localStorage[k]||'null');let r=c&&Date.now()-c.at<6*3600e3?c.r:null;
+ if(!r){if(used()>=cap()){$('nt').textContent='Monthly budget reached.';return}$('nt').textContent='Checking no-toll route…';
+  const q=await fetch('https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':$('gkey').value.trim(),'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.description'},
+   body:JSON.stringify({origin:{location:{latLng:{latitude:A[0],longitude:A[1]}}},destination:{location:{latLng:{latitude:B[0],longitude:B[1]}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',routeModifiers:{avoidTolls:true}})});
+  spend();const j=await q.json();if(!q.ok||!j.routes){$('nt').textContent='No toll-free route found.';return}r={sec:parseInt(j.routes[0].duration),m:j.routes[0].distanceMeters,name:j.routes[0].description};localStorage[k]=JSON.stringify({at:Date.now(),r})}
+ const b=routes[0],bc=costOf(b,0),fuel=r.m/1609.34/VEH[cur].mpg*VEH[cur].price,dt=Math.round((r.sec-b.sec)/60),save=(bc.toll||0)-(fuel-bc.fuel);
+ $('nt').innerHTML=`No-toll route${r.name?' via '+r.name:''}: <b>${fmt(r.sec)}</b>, ${(r.m/1609.34).toFixed(0)} mi · <b class="${dt>0?'bad':''}">${dt>=0?'+':''}${dt} min</b> vs fastest · ${bc.toll!=null?(save>=0?'saves':'costs')+' about $'+Math.abs(save).toFixed(0)+' after extra fuel':'toll savings unknown'}`}
 async function findStations(){if(!stopPts.length)return;if(used('places')>=100){$('stations').textContent='Station search budget used for this month.';return}
  const s=stopPts[0],key='st|'+A+'|'+B+'|'+s.mile,c=JSON.parse(localStorage[key]||'null');let list=c&&Date.now()-c.at<7*864e5?c.list:null;
  if(!list){$('stations').textContent='Searching…';const brands=$('brands').value.split(',').map(x=>x.trim()).filter(Boolean);
@@ -111,19 +163,22 @@ async function findStations(){if(!stopPts.length)return;if(used('places')>=100){
   const want=brands.map(b=>b.toLowerCase());list=(j.places||[]).filter(p=>want.some(b=>(p.displayName?.text||'').toLowerCase().includes(b))).map(p=>({n:p.displayName.text,a:p.formattedAddress,u:p.googleMapsUri,lat:p.location.latitude,lon:p.location.longitude}));
   localStorage[key]=JSON.stringify({at:Date.now(),list})}
  $('stations').innerHTML=list.length?list.slice(0,5).map(p=>`<div class="card" style="border-color:#10b981"><b>${p.n}</b><div class="muted">${p.a}</div><div class="row" style="margin-top:6px"><a class="btn apple" target="_blank" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=d">Apple Maps</a><a class="btn waze" target="_blank" href="https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes">Waze</a></div></div>`).join(''):'<div class="muted">No matching brands near that stop. Edit brands in Settings.</div>'}
-function pick(i){sel=i;draw();map.fitBounds(lines[i].getBounds(),{padding:[20,20]});loadCams()}
+function pick(i){sel=i;draw();map.fitBounds(lines[i].getBounds(),{paddingTopLeft:[20,20],paddingBottomRight:[20,innerHeight*0.5]});loadCams()}
 function simplify(pts,n){const s=Math.max(1,Math.floor(pts.length/n));return pts.filter((_,i)=>i%s==0).concat([pts[pts.length-1]])}
+const OVP=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+async function overpass(q){for(const u of OVP){try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q)});if(r.ok){const j=await r.json();if(j.elements)return j}}catch(e){}}throw 'camera data unavailable'}
 async function loadCams(){camLayer.clearLayers();cams=[];warned.clear();$('chips').innerHTML='<span>Loading cameras…</span>';
  const segs=[];const p=simplify(routes[sel].pts,600);for(let i=0;i<p.length;i+=60)segs.push(p.slice(i,i+61));
- for(const s of segs){const ls=s.map(x=>x[0].toFixed(5)+','+x[1].toFixed(5)).join(',');
+ await Promise.all(segs.map(async s=>{const ls=s.map(x=>x[0].toFixed(5)+','+x[1].toFixed(5)).join(',');
   const q=`[out:json][timeout:60];(node["highway"="speed_camera"](around:120,${ls});node["enforcement"~"maxspeed|traffic_signals"](around:120,${ls});node["man_made"="surveillance"]["surveillance:type"~"ALPR|camera"](around:120,${ls});relation["type"="enforcement"](around:120,${ls}););out center;`;
-  try{const j=await(await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)})).json();
+  try{const j=await overpass(q);
    for(const e of j.elements){const t=e.tags||{},lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(lat==null)continue;
     let k=null;const tx=JSON.stringify(t).toLowerCase();
     if(tx.includes('flock')||t['surveillance:type']=='ALPR')k='flock';else if(t.enforcement=='traffic_signals'||tx.includes('red_light')||tx.includes('red light'))k='red';else if(t.highway=='speed_camera'||t.enforcement=='maxspeed')k='speed';
     if(!k||cams.some(c=>c.lat==lat&&c.lon==lon))continue;cams.push({k,lat,lon,id:e.id});
-    L.marker([lat,lon],{icon:L.divIcon({html:`<div style="font-size:22px">${types[k][2]}</div>`,className:''})}).bindPopup(types[k][0]+(t.operator?' · '+t.operator:'')+(t.manufacturer?' · '+t.manufacturer:'')).addTo(camLayer)}}catch(e){}}
- const c=k=>cams.filter(x=>x.k==k).length;$('chips').innerHTML=Object.keys(types).map(k=>`<span style="border:1px solid ${types[k][1]}">${types[k][2]} ${c(k)} ${types[k][0]}s</span>`).join('')}
+    L.marker([lat,lon],{icon:L.divIcon({html:`<div style="font-size:22px">${types[k][2]}</div>`,className:''})}).bindPopup(types[k][0]+(t.operator?' · '+t.operator:'')+(t.manufacturer?' · '+t.manufacturer:'')).addTo(camLayer)}chips(false)}catch(e){}}));
+ chips(true)}
+function chips(done){const c=k=>cams.filter(x=>x.k==k).length;$('chips').innerHTML=Object.keys(types).map(k=>`<span style="border:1px solid ${types[k][1]}">${types[k][2]} ${c(k)} ${types[k][0]}s</span>`).join('')+(done?'':'<span>loading more…</span>')}
 function links(){$('apple').href='https://maps.apple.com/?daddr='+encodeURIComponent($('to').value)+'&dirflg=d';$('waze').href=`https://waze.com/ul?ll=${B[0]},${B[1]}&navigate=yes`}
 async function refresh(first,force){const key=A+'|'+B;
  if(!force&&key==lastKey&&Date.now()-lastFetch<CACHE&&routes.length){draw();return}
