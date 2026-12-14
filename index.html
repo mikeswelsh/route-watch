@@ -51,10 +51,10 @@ table td{padding:3px 0;border-bottom:1px solid var(--sep)}
 @media (min-width:760px){#panel{left:12px;right:auto;width:400px;bottom:12px;height:calc(100vh - 24px - 120px);border-radius:22px;transform:none!important}#grab{display:none}#panel #body{overflow:auto!important}#top{right:auto;width:400px;left:12px}#fab{top:12px}}
 </style></head><body>
 <div id="map"></div><div id="alert"></div>
-<div id="top" class="glass"><div class="stack"><div class="ln"><span class="dotA"></span><input id="from" value="67 Tremont St, Charlestown, MA 02129" aria-label="From" enterkeyhint="go" onkeydown="if(event.key=='Enter')go()"></div><div class="ln"><span class="dotB"></span><input id="to" value="32 Addison Lane, Collegeville, PA 19426" aria-label="To" enterkeyhint="go" onkeydown="if(event.key=='Enter')go()"></div></div><button class="icon" onclick="swap()" aria-label="Swap">⇅</button></div>
+<div id="top" class="glass"><div class="stack"><div class="ln"><span class="dotA"></span><input id="from" aria-label="From" enterkeyhint="go" onkeydown="if(event.key=='Enter')go()"></div><div class="ln"><span class="dotB"></span><input id="to" aria-label="To" enterkeyhint="go" onkeydown="if(event.key=='Enter')go()"></div></div><button class="icon" onclick="swap()" aria-label="Swap">⇅</button></div>
 <div id="fab" class="glass"><button onclick="locateMe()" aria-label="Show my location">➤</button><button onclick="manual()" aria-label="Refresh traffic">↻</button><button id="camFab" onclick="toggleDrive()" aria-label="Camera alerts">📷</button><button onclick="fitRoute()" aria-label="Show whole route">⤢</button></div>
 <div id="panel" class="glass"><div id="grab"><i></i></div><div id="body">
-<div id="peek"><div><div class="eta" id="etaBig">—</div><div class="meta" id="etaMeta">Finding route…</div></div><div class="arr" id="etaArr"></div></div>
+<div id="peek"><div><div class="eta" id="etaBig">—</div><div class="meta" id="etaMeta">Enter a starting point and destination.</div></div><div class="arr" id="etaArr"></div></div>
 <div class="row"><a class="btn apple go" id="apple" target="_blank">Go · Apple Maps</a><a class="btn waze go" id="waze" target="_blank">Go · Waze</a></div>
 <div class="row" style="margin-top:8px"><button onclick="go()" class="sec">Reroute</button>
 <button class="sec" id="refreshBtn" onclick="manual()">↻ Refresh</button><button class="sec" id="watchBtn" onclick="toggleWatch()">Start trip watch</button></div>
@@ -121,8 +121,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribu
 let traffic,lines=[],camLayer=L.layerGroup().addTo(map),cams=[],routes=[],sel=0,timer,A,B,watch,me,warned=new Set();
 const colors=['#0a84ff','#64d2ff','#bf5af2','#30d158'];
 const types={speed:['Speed camera','#ef4444','📷'],red:['Red-light camera','#f97316','🚦'],flock:['Flock / ALPR camera','#eab308','👁']};
-const KNOWN={'67 tremont st, charlestown, ma 02129':[42.3755355,-71.0570282],'32 addison lane, collegeville, pa 19426':[40.1902385,-75.450733]};
-async function geo(q){const kq=q.trim().toLowerCase();if(KNOWN[kq])return KNOWN[kq];
+async function geo(q){
  const gk=$('gkey').value.trim();if(gk){try{const j=await(await fetch('https://maps.googleapis.com/maps/api/geocode/json?address='+encodeURIComponent(q)+'&key='+gk)).json();if(j.results&&j.results[0]){const l=j.results[0].geometry.location;return[l.lat,l.lng]}}catch(e){}}
 const u=s=>'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q='+encodeURIComponent(s);
  let r=await(await fetch(u(q))).json();if(!r[0])r=await(await fetch(u(q.replace(/^\d+\s*/,'')))).json();
@@ -311,16 +310,27 @@ async function loadCams(){camLayer.clearLayers();cams=[];warned.clear();$('chips
  chips(true)}
 function chips(done){const c=k=>cams.filter(x=>x.k==k).length;$('chips').innerHTML=Object.keys(types).map(k=>`<span style="border:1px solid ${types[k][1]}">${types[k][2]} ${c(k)} ${types[k][0]}s</span>`).join('')+(done?'':'<span>loading more…</span>')}
 function links(){$('apple').href='https://maps.apple.com/?daddr='+encodeURIComponent($('to').value)+'&dirflg=d';$('waze').href=`https://waze.com/ul?ll=${B[0]},${B[1]}&navigate=yes`}
-async function refresh(first,force){const key=A+'|'+B;
+let routeInputs=null;
+const routeFields=()=>[$('from').value.trim(),$('to').value.trim()];
+const sameRoute=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
+const routeReady=()=>sameRoute(routeInputs,routeFields());
+async function refresh(first,force){if(!routeReady()){if(force)$('status').textContent='Enter both addresses and reroute first.';return}
+ const key=A+'|'+B;
  if(!force&&key==lastKey&&Date.now()-lastFetch<CACHE&&routes.length){draw();return}
  try{$('status').textContent='Checking routes…';routes=await getRoutes();lastFetch=Date.now();lastKey=key;if(sel>=routes.length)sel=0;if(first)pick(0);else draw();
  $('status').textContent='Updated '+new Date().toLocaleTimeString()+($('gkey').value?' · Google live traffic':$('key').value?' · TomTom traffic':' · no traffic data (add a key in Settings)');
  $('log').innerHTML=`${new Date().toLocaleTimeString()} fastest ${fmt(routes[0].sec)}<br>`+$('log').innerHTML;
  if(traffic)map.removeLayer(traffic);const k=$('key').value.trim();if(k)traffic=L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${k}`,{opacity:.7}).addTo(map)}
  catch(e){$('status').textContent='Error: '+e}}
-async function go(){try{$('status').textContent='Finding addresses…';A=await geo($('from').value);B=await geo($('to').value);links();await refresh(true,true)}catch(e){$('status').textContent=e}}
+async function go(){
+ const input=routeFields();
+ if(!input[0]||!input[1]){$('status').textContent='Enter a starting point and destination.';return}
+ try{$('status').textContent='Finding addresses…';const a=await geo(input[0]),b=await geo(input[1]);
+ if(!sameRoute(input,routeFields()))return;
+ A=a;B=b;routeInputs=input;links();await refresh(true,true)}catch(e){$('status').textContent=e}}
 function manual(){const w=COOLDOWN-(Date.now()-lastFetch);if(w>0){$('status').textContent=`Just updated. Try again in ${Math.ceil(w/1e3)}s.`;return}refresh(false,true)}
 function toggleWatch(){if(watchTimer){clearTimeout(watchTimer);watchTimer=null;$('watchBtn').textContent='Start trip watch';$('status').textContent='Trip watch off';return}
+ if(!routeReady()){$('status').textContent='Enter both addresses and reroute first.';return}
  watchStart=Date.now();$('watchBtn').textContent='Stop trip watch';tick()}
 function tick(){if(Date.now()-watchStart>WATCH_MAX){toggleWatch();$('status').textContent='Trip watch stopped after 8 hours';return}
  if(!document.hidden)refresh(false,Date.now()-lastFetch>=COOLDOWN);watchTimer=setTimeout(tick,(watch!=null?10:15)*60e3)}
@@ -331,5 +341,5 @@ function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);w
  $('drive').textContent='Stop camera alerts';$('camFab').classList.add('on');say('Camera alerts on');
  watch=navigator.geolocation.watchPosition(p=>{const{latitude:a,longitude:o}=p.coords;if(!me)me=L.marker([a,o],{icon:L.divIcon({html:'<div class="pinA"></div>',className:'',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(map);me.setLatLng([a,o]);map.panTo([a,o]);
   for(const c of cams){const d=dist(a,o,c.lat,c.lon);if(d<500&&!warned.has(c.id)){warned.add(c.id);say(types[c.k][0]+' ahead, '+Math.round(d*3.28/50)*50+' feet')}}},null,{enableHighAccuracy:true})}
-showBudget();go();
+showBudget();
 </script></body></html>
