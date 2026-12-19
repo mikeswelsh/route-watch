@@ -337,9 +337,13 @@ function tick(){if(Date.now()-watchStart>WATCH_MAX){toggleWatch();$('status').te
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchTimer&&Date.now()-lastFetch>10*60e3)refresh(false,true)});
 function dist(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)/2*r),y=(c-a)*r;return Math.hypot(x,y)*6371e3}
 function say(t){$('alert').textContent=t;$('alert').style.display='block';navigator.vibrate?.([300,100,300]);try{speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch(e){}setTimeout(()=>$('alert').style.display='none',6000)}
-function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;$('drive').textContent='Start camera alerts (GPS)';$('camFab').classList.remove('on');return}
+let wakeLock=null;
+async function keepAwake(){if(!('wakeLock' in navigator)||watch==null||document.visibilityState!=='visible')return;try{if(!wakeLock||wakeLock.released)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
+function letSleep(){try{wakeLock&&wakeLock.release()}catch(e){}wakeLock=null}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake()});
+function toggleDrive(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;letSleep();$('drive').textContent='Start camera alerts (GPS)';$('camFab').classList.remove('on');return}
  $('drive').textContent='Stop camera alerts';$('camFab').classList.add('on');say('Camera alerts on');
  watch=navigator.geolocation.watchPosition(p=>{const{latitude:a,longitude:o}=p.coords;if(!me)me=L.marker([a,o],{icon:L.divIcon({html:'<div class="pinA"></div>',className:'',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(map);me.setLatLng([a,o]);map.panTo([a,o]);
-  for(const c of cams){const d=dist(a,o,c.lat,c.lon);if(d<500&&!warned.has(c.id)){warned.add(c.id);say(types[c.k][0]+' ahead, '+Math.round(d*3.28/50)*50+' feet')}}},null,{enableHighAccuracy:true})}
+  for(const c of cams){const d=dist(a,o,c.lat,c.lon);if(d<500&&!warned.has(c.id)){warned.add(c.id);say(types[c.k][0]+' ahead, '+Math.round(d*3.28/50)*50+' feet')}}},null,{enableHighAccuracy:true});keepAwake()}
 showBudget();
 </script></body></html>
